@@ -33,7 +33,9 @@ Web Bluetooth needs `http://localhost` or HTTPS.
 With `?demo` the page talks to a simulated Climb (`../web/js/demo.js`) instead of
 Bluetooth, through the same wasm module. `?demo=wahoo`, `setup` and `dfu` start it
 in the other firmware states, `&fault=2` with a fault, `&version=0.5.3` with an
-older firmware, and `&speed=20` runs it faster.
+older firmware, and `&speed=20` runs it faster. `&remembered` lists the Climb
+in Wahoo's update mode under the name "KICKR CLIMB", as a computer does that
+remembers it from Wahoo's firmware.
 
 ## Publishing the page
 

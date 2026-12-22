@@ -346,6 +346,22 @@ impl Climb {
     }
 }
 
+/// Whether a Climb listed under the name of Wahoo's firmware is in Wahoo's
+/// update mode. That mode uses the same address as the firmware, and a system
+/// that remembers the firmware's name for the address goes on showing it.
+async fn in_update_mode(web: &Web, device: &BluetoothDevice) -> bool {
+    let Some(gatt) = device.gatt() else { return false };
+    let Ok(server) = gatt.connect().await else { return false };
+    let service = wahoo::dfu_target().services[0].to_string();
+    let found = server.get_primary_service_with_str(&service).await.is_ok();
+    server.disconnect();
+    web.sleep(500).await;
+    if found {
+        web.log("the Climb is listed under its old name but is in Wahoo's update mode");
+    }
+    found
+}
+
 /// Wahoo's firmware file: the one loaded or found in a backup, or downloaded
 /// once.
 async fn stock_file(web: &Web, st: &RefCell<State>) -> Result<Vec<u8>> {
@@ -387,6 +403,7 @@ impl Climb {
                 _ if state != "any" => state.as_str(),
                 ok::NAME => "openclimb",
                 DFU_NAME => "dfu",
+                n if n.starts_with(NAME_PREFIX) && in_update_mode(&web, &d).await => "dfu",
                 n if n.starts_with(NAME_PREFIX) => "wahoo",
                 _ => "setup",
             };

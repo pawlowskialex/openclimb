@@ -111,7 +111,7 @@ function current(app, s) {
     try {
       await work(progressBar, progressLine, async () => {
         if (s.choose && !s.chosen) {
-          status(`Choose “${{ setup: "openclimb setup", dfu: "DFU", openclimb: "openclimb" }[s.choose]}” in the list…`);
+          status(`Choose ${LISTED[s.choose]} in the list…`);
           await app.climb.choose(s.choose);
           s.chosen = true;
         }
@@ -150,6 +150,10 @@ function current(app, s) {
 }
 
 const p = (text) => el("p", { textContent: text });
+// Wahoo's update mode uses the address of Wahoo's firmware, so a computer or
+// phone that remembers the Climb lists it under the firmware's name.
+const LISTED = { setup: "“openclimb setup”", dfu: "“DFU” or “KICKR CLIMB”", openclimb: "“openclimb”" };
+const IN_UPDATE_MODE = "Your Climb is in Wahoo’s update mode. The list shows it as “DFU”, or still as “KICKR CLIMB” if this computer or phone remembers it from before.";
 function finish(app, view) {
   flow.over = true;
   journey.clear();
@@ -224,9 +228,9 @@ export function install(app, from, chosen = false) {
 // ----------------------------------------------- back to Wahoo's firmware
 
 const sendStock = (app) => ({
-  title: "Send Wahoo’s firmware", label: "Choose “DFU”", choose: "dfu",
-  body: () => [p("Your Climb is in Wahoo’s update mode, where its name is “DFU”.")],
-  missing: "The Climb stays in this mode for about a minute. If “DFU” is gone, open this page again and choose “openclimb setup”.",
+  title: "Send Wahoo’s firmware", label: "Choose your Climb", choose: "dfu",
+  body: () => [p(IN_UPDATE_MODE)],
+  missing: "The Climb stays in this mode for about a minute. If it is gone from the list, open this page again and choose “openclimb setup”.",
   run: async () => {
     await app.climb.sendStock();
     finish(app, "done");
@@ -342,8 +346,8 @@ export function goBack(app, from, chosen = false) {
   }
   if (from !== "setup") {
     steps.push({
-      title: "Start openclimb setup", label: chosen && from === "dfu" ? "Start" : "Choose “DFU”", choose: "dfu", chosen: chosen && from === "dfu",
-      body: () => [p("Your Climb is in Wahoo’s update mode, where its name is “DFU”. It receives the small setup program.")],
+      title: "Start openclimb setup", label: chosen && from === "dfu" ? "Start" : "Choose your Climb", choose: "dfu", chosen: chosen && from === "dfu",
+      body: () => [p(`${IN_UPDATE_MODE} It receives the small setup program.`)],
       run: async () => {
         await climb.returnBootstrap();
         journey.set({ flow: "return", step: "setup" });

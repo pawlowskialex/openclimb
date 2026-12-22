@@ -148,7 +148,7 @@ works, and the few bytes that differ from the original state, are described in
 | What you see | What to do |
 |---|---|
 | The Climb is not in the browser's list | Close every app that could be connected to it, check that Bluetooth is on, unplug the Climb for a few seconds and plug it in again |
-| The Climb is called "DFU" | It is in Wahoo's update mode. If Wahoo's firmware or the setup program is still on it, it restarts by itself after a minute. Otherwise connect with the page, which continues from there |
+| The Climb is called "DFU", or the page says it is in update mode | It is in Wahoo's update mode. A computer or phone that remembers the Climb from Wahoo's firmware may still list it as "KICKR CLIMB" there; it is the same device. If Wahoo's firmware or the setup program is still on it, it restarts by itself after a minute. Otherwise connect with the page, which continues from there |
 | The Climb is called "openclimb setup" | It is partway through a switch. Connect with the page and choose which way you were going, or run `tools/openclimb install --resume 3`, or `tools/openclimb cancel` to put Wahoo's firmware back |
 | "openclimb" shows an old list of services on a Mac | macOS remembers a device's services by address. Turn Bluetooth off and on |
 | The three lights on the remote pulse together | The page, or another device nearby, wants to change the firmware. Hold the centre button for two seconds to allow it, or leave it alone and the lights stop after half a minute |

@@ -1,6 +1,8 @@
 // A simulated Climb behind navigator.bluetooth, loaded with ?demo or
 // ?demo=wahoo|setup|dfu|openclimb, for trying and testing the page without
-// hardware. &speed=20 makes it faster. Protocols: docs/ble-control.md and
+// hardware. &speed=20 makes it faster. &remembered lists the Climb in Wahoo's
+// update mode under the name of Wahoo's firmware, as a system does that
+// remembers it. Protocols: docs/ble-control.md and
 // docs/bootstrap.md. Its flash holds made-up data, not Wahoo's software.
 
 import { check } from "./releases.js";
@@ -93,7 +95,10 @@ class Device extends EventTarget {
       },
     };
   }
-  get name() { return NAMES[this.states.includes(state) ? state : this.states[0]]; }
+  get name() {
+    const now = this.states.includes(state) ? state : this.states[0];
+    return NAMES[now === "dfu" && params.has("remembered") ? "wahoo" : now];
+  }
 }
 const DEVICES = [new Device(["wahoo", "dfu"]), new Device(["setup"]), new Device(["openclimb"])];
 
