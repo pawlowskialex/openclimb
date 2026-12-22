@@ -15,6 +15,20 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - run: rustup toolchain install
+      # The Nordic radio crates generate their bindings with libclang, which
+      # takes the C headers from a clang program. Left to pick among the
+      # clangs on the runner, the build failed with the C integer types
+      # undefined, so both are set to Ubuntu's own.
+      - name: Choose the clang for bindgen
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang libclang-dev
+          resources=$(/usr/bin/clang -print-resource-dir)
+          echo "CLANG_PATH=/usr/bin/clang" >> "$GITHUB_ENV"
+          echo "LIBCLANG_PATH=$(dirname "$(dirname "$resources")")" >> "$GITHUB_ENV"
+          /usr/bin/clang --version
+          echo "resource directory: $resources"
+          echo "clang programs on the PATH:"; which -a clang || true
       # One crate per build: building them together would merge their
       # dependencies' features.
       - run: cargo build --release -p openclimb
