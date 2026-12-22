@@ -1,0 +1,470 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>openclimb: your KICKR CLIMB, without the KICKR</title>
+<meta name="description" content="Install openclimb on a Wahoo KICKR CLIMB over Bluetooth, set it up, and go back to Wahoo's firmware whenever you like.">
+<meta name="theme-color" content="#cfe4ee" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#17262e" media="(prefers-color-scheme: dark)">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath d='M5 31V15a11 11 0 0 1 22 0v16z' fill='%23fff' stroke='%2316232b' stroke-width='2'/%3E%3Cpath d='M6 14a10 10 0 0 1 20 0z' fill='%23ffc91f'/%3E%3Cpath d='M9 27l14-7v7z' fill='%2316232b'/%3E%3C/svg%3E">
+<link rel="preload" href="fonts/barlow-condensed-latin-600-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="style.css">
+</head>
+<body data-view="start">
+
+<div class="scene">
+  <header class="top">
+    <div class="wrap">
+      <a class="brand" href="./" id="brand">
+        <svg viewBox="0 0 28 32" aria-hidden="true"><path class="stone" stroke-width="2" d="M2 31V14a12 12 0 0 1 24 0v17z"/><path class="cap" d="M3.5 14a10.5 10.5 0 0 1 21 0z"/><path class="ramp" d="M6.5 27l15-7v7z"/></svg>
+        openclimb
+      </a>
+      <span id="demo-badge" class="tag" hidden>Simulated</span>
+      <button class="quiet" id="disconnect" hidden>Disconnect</button>
+    </div>
+  </header>
+
+  <svg viewBox="0 0 1440 440" preserveAspectRatio="xMidYMax slice" aria-hidden="true">
+    <path class="far" d="M0 250 L90 190 L170 226 L300 96 L372 170 L430 134 L560 262 L700 180 L800 236 L960 92 L1030 158 L1090 110 L1230 232 L1330 168 L1440 224 V440 H0 Z"/>
+    <path class="snow" d="M300 96 L340 137 L318 148 L300 134 L282 152 L258 138 Z M960 92 L1000 130 L976 146 L960 130 L938 148 L910 143 Z M1090 110 L1122 138 L1098 146 L1086 136 L1062 134 Z"/>
+    <path class="mid" d="M0 318 C120 262 190 250 300 288 C420 330 520 250 660 262 C800 274 860 330 1000 296 C1140 262 1260 214 1440 288 V440 H0 Z"/>
+    <path class="near" d="M0 330 C90 290 190 300 290 344 C400 392 560 384 720 380 C900 376 1040 390 1160 338 C1260 296 1360 290 1440 316 V440 H0 Z"/>
+    <path class="hairpins" d="M1180 440 L1330 414 L1216 392 L1352 372 L1250 354 L1366 338 L1296 322 L1372 306"/>
+    <path class="hairpins" d="M250 440 L90 416 L196 394 L60 374 L150 356 L48 340 L104 324"/>
+  </svg>
+
+  <svg id="ride" viewBox="0 0 800 422" preserveAspectRatio="xMidYMax meet" role="img" aria-labelledby="scene-title">
+    <title id="scene-title">An aero road bike with its rear on a trainer and its fork on the Climb</title>
+    <path class="stone" d="M20 426 V262 A88 88 0 0 1 196 262 V426 Z"/>
+    <path class="cap" d="M22 260 A86 86 0 0 1 194 260 Z"/>
+    <text class="stone-text" x="108" y="240" font-size="28" id="b-mode">Climb</text>
+    <text class="stone-text" x="108" y="334" font-size="66"><tspan id="b-grade">–</tspan><tspan font-size="36" id="b-unit" dx="5">%</tspan></text>
+    <text class="stone-text" x="108" y="384" font-size="25" id="b-sub"></text>
+
+    <path class="horizon" d="M300 300 H630"/>
+    <path class="machine" d="M592 422 L606 404 H714 L728 422 Z"/>
+    <rect class="mast" x="636" y="196" width="48" height="210" rx="14"/>
+    <g class="scale">
+      <path d="M686 300h14"/>
+      <path d="M686 336h9M686 264h9M686 228h9"/>
+      <g class="minor"><text x="716" y="306">0</text><text x="716" y="342">−10</text><text x="716" y="270">10</text><text x="716" y="234">20 %</text></g>
+    </g>
+    <path class="aim" id="aim" d="M696 0 l15 -7.5 v15 z"/>
+    
+    <g class="trainer">
+      <path class="trainer-foot" d="M228.3 406 H376.3 V414 H228.3 Z"/>
+      <path class="trainer-handle" d="M229.6 345.2 A73.2 73.2 0 0 1 257.7 278.2"/>
+      <path class="trainer-body" d="M254.7 272.3 A79.7 79.7 0 1 1 222.8 342.2 H250.7 A4 4 0 0 0 254.7 338.2 Z"/>
+      <circle class="trainer-cover" cx="300" cy="300" r="40.7"/>
+      <path class="tape" d="M220.3 415 h16 v7 h-16 Z"/><rect class="trainer-foot" x="214.3" y="405" width="28" height="11" rx="2.5"/>
+      <path class="tape" d="M368.3 415 h16 v7 h-16 Z"/><rect class="trainer-foot" x="362.3" y="405" width="28" height="11" rx="2.5"/>
+    </g>
+    <g id="bike" transform="translate(300 300) scale(.572)">
+          <g transform="translate(-280 -695)">
+          <g class="cassette"><circle class="cog" cx="280" cy="695" r="42.0"/><circle class="cog-dark" cx="280" cy="695" r="35.6"/><circle class="cog" cx="280" cy="695" r="30.5"/><circle class="cog-dark" cx="280" cy="695" r="26.7"/><circle class="cog" cx="280" cy="695" r="24.2"/><circle class="cog-dark" cx="280" cy="695" r="21.6"/><circle class="cog" cx="280" cy="695" r="19.1"/><circle class="cog-dark" cx="280" cy="695" r="16.5"/></g>
+          <g id="cranks"><path class="carbon" d="M529 742 L533 634 H543 L547 742 Z"/><rect class="tape" x="518" y="624" width="40" height="13" rx="5"/></g>
+          <path class="carbon" d="M379 306 C390 302 408 302 419 307 L438 440 L408 442 Z"/>
+          <path class="tape" d="M324 270 C326 266 336 267 346 270 C370 278 384 281 402 277 C424 271 452 270 476 273 C483 275 482 282 474 283 C452 284 434 290 414 291 C392 295 374 295 360 291 C342 288 326 280 324 270 Z"/>
+          <path class="wire" stroke-width="4" d="M366 292 C384 304 408 304 446 284"/>
+          <path class="paint" d="M408 441 L440 437 L775 384 L826 387 C831 404 830 424 834 441 C838 455 852 458 857 471 L800 494 L604 694 C592 706 520 716 496 700 C500 660 497 630 486 600 C479 580 471 556 462 541 C440 548 420 562 398 580 L322 646 C312 655 306 668 306 684 L480 714 L482 742 L292 709 C276 706 270 690 275 676 C280 660 288 650 300 640 L404 548 C420 534 424 528 422 514 Z M480 444 C464 448 456 460 456 476 C456 494 462 512 470 532 C484 566 498 600 507 634 C514 660 560 676 580 654 L736 478 C752 460 756 440 752 420 C750 408 744 406 732 408 Z"/>
+          <path class="paint-lit" d="M444 442 L772 390 L770 396 C660 414 540 430 470 439 C452 444 446 462 447 480 L441 500 L428 446 Z M790 484 L598 682 L586 676 L776 474 Z M300 648 L404 556 L414 554 L312 646 C302 656 296 668 294 680 L284 680 C284 666 290 656 300 648 Z"/>
+          <path class="paint" d="M806 492 L858 470 C862 486 866 504 872 524 L917 688 C919 702 903 708 898 696 L846 580 C836 556 824 530 814 512 Z"/>
+          <path class="paint-lit" d="M846 480 L856 476 C860 496 866 514 871 532 L912 684 L904 686 L858 548 Z"/>
+          <path class="wire" stroke-width="3" d="M829 390 C833 410 831 426 836 442 C842 456 852 458 856 470 L802 492 L796 478"/>
+          <path class="carbon" d="M774 384 C794 376 814 366 836 352 C846 340 866 336 884 338 L888 356 C866 356 852 362 842 376 L826 388 Z"/>
+          <path class="tape-line" stroke-width="17" d="M884 348 C900 366 898 392 882 412 C864 432 838 436 808 435"/>
+          <path class="tape" d="M876 338 C898 340 916 334 930 324 C936 316 948 315 954 320 C962 328 962 342 956 350 C940 354 916 364 898 368 C888 366 880 352 876 338 Z"/>
+          <path class="carbon" d="M952 340 L962 334 C964 364 960 396 954 426 L948 424 C950 396 944 366 946 350 Z"/>
+          <g id="ring"><path class="tape" d="M599.1 742.0 L603.0 744.0 L602.9 746.1 L598.8 747.7 L598.6 749.7 L602.3 752.2 L601.9 754.2 L597.6 755.3 L597.2 757.2 L600.5 760.2 L599.9 762.1 L595.5 762.7 L594.8 764.5 L597.7 767.8 L596.9 769.7 L592.4 769.7 L591.5 771.4 L594.0 775.1 L592.9 776.9 L588.5 776.3 L587.4 777.9 L589.4 781.9 L588.1 783.5 L583.8 782.4 L582.5 783.8 L584.0 788.0 L582.5 789.4 L578.4 787.8 L576.9 789.1 L577.9 793.4 L576.2 794.6 L572.3 792.5 L570.7 793.6 L571.1 798.0 L569.3 799.0 L565.7 796.4 L564.0 797.3 L563.8 801.7 L562.0 802.5 L558.7 799.5 L556.9 800.1 L556.2 804.5 L554.2 805.0 L551.3 801.6 L549.4 802.0 L548.2 806.3 L546.2 806.6 L543.7 802.8 L541.8 802.9 L540.0 807.0 L538.0 807.1 L536.1 803.0 L534.2 802.9 L531.9 806.8 L529.8 806.6 L528.4 802.3 L526.6 802.0 L523.8 805.5 L521.8 805.0 L521.0 800.6 L519.1 800.1 L516.0 803.2 L514.0 802.5 L513.7 798.0 L512.0 797.3 L508.5 800.0 L506.7 799.0 L506.9 794.6 L505.3 793.6 L501.4 795.8 L499.8 794.6 L500.6 790.3 L499.1 789.1 L495.0 790.8 L493.5 789.4 L494.8 785.2 L493.5 783.8 L489.2 785.0 L487.9 783.5 L489.7 779.4 L488.6 777.9 L484.2 778.6 L483.1 776.9 L485.4 773.1 L484.5 771.4 L480.0 771.5 L479.1 769.7 L482.0 766.3 L481.2 764.5 L476.8 764.0 L476.1 762.1 L479.4 759.0 L478.8 757.2 L474.5 756.2 L474.1 754.2 L477.7 751.6 L477.4 749.7 L473.2 748.1 L473.1 746.1 L477.0 743.9 L476.9 742.0 L473.0 740.0 L473.1 737.9 L477.2 736.3 L477.4 734.3 L473.7 731.8 L474.1 729.8 L478.4 728.7 L478.8 726.8 L475.5 723.8 L476.1 721.9 L480.5 721.3 L481.2 719.5 L478.3 716.2 L479.1 714.3 L483.6 714.3 L484.5 712.6 L482.0 708.9 L483.1 707.1 L487.5 707.7 L488.6 706.1 L486.6 702.1 L487.9 700.5 L492.2 701.6 L493.5 700.2 L492.0 696.0 L493.5 694.6 L497.6 696.2 L499.1 694.9 L498.1 690.6 L499.8 689.4 L503.7 691.5 L505.3 690.4 L504.9 686.0 L506.7 685.0 L510.3 687.6 L512.0 686.7 L512.2 682.3 L514.0 681.5 L517.3 684.5 L519.1 683.9 L519.8 679.5 L521.8 679.0 L524.7 682.4 L526.6 682.0 L527.8 677.7 L529.8 677.4 L532.3 681.2 L534.2 681.1 L536.0 677.0 L538.0 676.9 L539.9 681.0 L541.8 681.1 L544.1 677.2 L546.2 677.4 L547.6 681.7 L549.4 682.0 L552.2 678.5 L554.2 679.0 L555.0 683.4 L556.9 683.9 L560.0 680.8 L562.0 681.5 L562.3 686.0 L564.0 686.7 L567.5 684.0 L569.3 685.0 L569.1 689.4 L570.7 690.4 L574.6 688.2 L576.2 689.4 L575.4 693.7 L576.9 694.9 L581.0 693.2 L582.5 694.6 L581.2 698.8 L582.5 700.2 L586.8 699.0 L588.1 700.5 L586.3 704.6 L587.4 706.1 L591.8 705.4 L592.9 707.1 L590.6 710.9 L591.5 712.6 L596.0 712.5 L596.9 714.3 L594.0 717.7 L594.8 719.5 L599.2 720.0 L599.9 721.9 L596.6 725.0 L597.2 726.8 L601.5 727.8 L601.9 729.8 L598.3 732.4 L598.6 734.3 L602.8 735.9 L602.9 737.9 L599.0 740.1 Z"/><circle class="ring-gap" cx="538" cy="742" r="47"/><circle class="tape" cx="538" cy="742" r="42"/><circle class="ring-gap" cx="538" cy="742" r="31"/><path class="spider" d="M506 710 L570 774 M570 710 L506 774"/></g>
+          <path class="chain-edge" d="M280.7 670.9 L539.9 678.5 A63.6 63.6 0 0 1 538.2 805.6 L286.0 806.5 A9.5 9.5 0 0 1 278.7 790.9 L304.3 760.1 A9.5 9.5 0 0 0 303.2 746.8 L264.3 713.3 A24.2 24.2 0 0 1 280.7 670.9"/><path class="chain-link" id="chain" pathLength="224" d="M280.7 670.9 L539.9 678.5 A63.6 63.6 0 0 1 538.2 805.6 L286.0 806.5 A9.5 9.5 0 0 1 278.7 790.9 L304.3 760.1 A9.5 9.5 0 0 0 303.2 746.8 L264.3 713.3 A24.2 24.2 0 0 1 280.7 670.9"/>
+          <path class="paint" d="M326 638 L306 668 C302 676 304 682 310 685 L330 689 L330 714 L290 709 C272 706 267 690 272 676 C277 660 286 652 298 642 L316 626 Z"/><circle class="tape" cx="280" cy="695" r="7"/><circle class="cog" cx="280" cy="695" r="3.5"/>
+          <g class="mech">
+            <path class="tape" d="M270 703 L288 706 L296 724 L308 744 C312 756 304 766 294 764 L272 752 C262 742 262 722 270 703 Z"/>
+            <path class="carbon" d="M240 716 C240 711 244 708 249 709 L268 713 C272 714 274 717 273 721 L268 748 C267 752 264 754 260 753 L243 749 C239 748 237 745 238 741 Z"/>
+            <path class="mech-edge" d="M246 726 L266 730"/>
+            <path class="cage" d="M297 754 L286 797"/>
+            <circle class="cog" cx="297" cy="754" r="6"/><circle class="tape" cx="297" cy="754" r="2.5"/><circle class="cog" cx="286" cy="797" r="6"/><circle class="tape" cx="286" cy="797" r="2.5"/>
+          </g>
+          <g class="mech">
+            <path class="carbon" d="M476 634 C476 629 480 626 485 627 L498 630 L498 660 L482 657 C478 656 476 653 476 649 Z"/>
+            <path class="tape" d="M494 626 L516 630 C520 631 522 634 521 638 L518 664 L496 662 Z"/>
+            <path class="cage-front" d="M500 676 C512 668 530 666 548 670"/>
+            <path class="tape" d="M504 660 L516 662 L518 676 L506 676 Z"/>
+          </g>
+          <g id="cranks-near"><path class="carbon" d="M524 742 L532 850 H544 L552 742 A14 14 0 0 0 524 742 Z"/><rect class="tape" x="518" y="846" width="40" height="13" rx="5"/></g>
+          <circle class="tape" cx="538" cy="742" r="8"/><circle class="cog" cx="538" cy="742" r="3.5"/>
+          </g>
+    </g>
+    <g id="carriage"><rect class="machine" x="628" y="-15" width="64" height="30" rx="8"/><circle class="cap" cx="660" cy="0" r="6"/></g>
+  </svg>
+
+  <svg id="route" viewBox="0 0 800 340" preserveAspectRatio="xMidYMax meet" aria-hidden="true">
+    <path class="climb base" id="route-base" d="M-900 336 H40 C190 336 220 300 330 268 C460 230 470 250 560 196 C640 148 680 118 770 118 H1700"/>
+    <path class="climb ridden" id="route-ridden" d="M40 336 C190 336 220 300 330 268 C460 230 470 250 560 196 C640 148 680 118 770 118"/>
+    <g id="route-posts"></g>
+  </svg>
+</div>
+
+<div class="road">
+  <div class="wrap">
+    <p id="saying" class="saying" aria-live="polite"></p>
+    <ul class="chain">
+      <li id="c-app"><span class="dot"></span><b>Riding app</b><span id="c-app-text"></span></li>
+      <li id="c-trainer"><span class="dot"></span><b>Trainer</b><span id="c-trainer-text"></span></li>
+    </ul>
+  </div>
+</div>
+
+<main class="wrap">
+  <div id="notices">
+    <div id="fault" class="sign stop" role="alert" hidden>
+      <h2 id="fault-title"></h2>
+      <p id="fault-text"></p>
+      <button class="primary" id="fault-clear">Clear and carry on</button>
+    </div>
+    <div id="lost" class="sign" role="status" hidden>
+      <h2>Connection lost</h2>
+      <p id="lost-text">Reconnecting to your Climb…</p>
+      <button id="lost-connect" hidden>Connect again</button>
+    </div>
+    <div id="offer" class="sign" role="status" hidden>
+      <h2 id="offer-title"></h2>
+      <p id="offer-text"></p>
+      <div class="cluster"><button id="offer-go">See the update</button><button class="quiet" id="offer-drop">Not now</button></div>
+    </div>
+  </div>
+
+  <!-- Not connected -->
+  <section data-on="start">
+    <div class="entry first">
+      <div class="stack">
+        <h1>Your KICKR CLIMB, without the KICKR</h1>
+        <p class="lead">openclimb is open firmware for the Wahoo KICKR CLIMB. It works with any smart trainer that uses standard Bluetooth (FTMS), and tilts your bike to match the road in your riding app.</p>
+      </div>
+      <div class="stack">
+        <div id="resume" class="sign" hidden>
+          <h2 id="resume-title"></h2>
+          <p id="resume-text"></p>
+          <div class="cluster"><button class="primary" id="resume-go">Continue</button><button class="quiet" id="resume-drop">Forget this</button></div>
+        </div>
+        <div id="can-connect" class="stack">
+          <button class="primary" id="connect" disabled>Connect your Climb</button>
+          <p>Plug the Climb in, then choose it in the list your browser shows. It is called “KICKR CLIMB” with Wahoo’s firmware and “openclimb” with ours. Connecting changes nothing.</p>
+          <p id="connect-error" class="error" role="alert" hidden>The page did not load completely. Reload it.</p>
+          <details>
+            <summary>My Climb is not in the list</summary>
+            <div class="stack"><ul class="bullets">
+              <li>Close the Wahoo app and any riding app, on every phone and computer nearby. The Climb disappears from the list while something else is connected to it.</li>
+              <li>If a KICKR controls the Climb, unplug the KICKR.</li>
+              <li>Check that Bluetooth is on, and on a Mac that the browser may use it (System Settings, Privacy &amp; Security, Bluetooth).</li>
+              <li>Unplug the Climb, wait a few seconds, and plug it in again.</li>
+            </ul></div>
+          </details>
+        </div>
+        <div id="no-bluetooth" class="sign" hidden>
+          <h2>This browser cannot reach your Climb</h2>
+          <p id="no-bluetooth-why">The page talks to the Climb over Bluetooth, which only some browsers allow.</p>
+          <dl class="terms wide">
+            <div><dt>Windows, Mac, Linux, ChromeOS</dt><dd>Open this page in Chrome or Edge.</dd></div>
+            <div><dt>Android</dt><dd>Open it in Chrome.</dd></div>
+            <div><dt>iPhone, iPad</dt><dd>Open it in the free Bluefy app. Safari and Chrome cannot do this on iOS.</dd></div>
+            <div><dt>Brave</dt><dd>Turn on <code>brave://flags/#brave-web-bluetooth-api</code> and restart.</dd></div>
+          </dl>
+        </div>
+        <p class="note" id="demo-link">No Climb at hand? <a href="?demo">Try the page with a simulated one</a>.</p>
+      </div>
+    </div>
+    <div class="entry">
+      <h2>What you can do here</h2>
+      <dl class="terms">
+        <div><dt>Install</dt><dd>Over Bluetooth, without opening the Climb. The page saves a backup of your Climb first.</dd></div>
+        <div><dt>Set up</dt><dd>Choose your trainer, decide how steep it gets, and match it to your bike.</dd></div>
+        <div><dt>Go back</dt><dd>Return to Wahoo’s firmware with the backup.</dd></div>
+      </dl>
+    </div>
+    <div class="entry">
+      <h2>Is it right for you?</h2>
+      <dl class="terms">
+        <div><dt>Your trainer</dt><dd>It has to support Bluetooth FTMS. Its manual or product page says so.</dd></div>
+        <div><dt>Your Climb</dt><dd>It has to be hardware revision 3. The installer checks this and stops before changing anything if yours is different.</dd></div>
+        <div><dt>A KICKR</dt><dd>If one already controls your Climb and you are happy with it, stay with Wahoo’s firmware. openclimb uses Bluetooth only and does not support the ANT link between the two.</dd></div>
+        <div><dt>Support</dt><dd>openclimb is an independent project. Wahoo does not make or support it.</dd></div>
+      </dl>
+    </div>
+  </section>
+
+  <!-- Wahoo's firmware -->
+  <section data-on="wahoo">
+    <div class="entry first">
+      <div class="stack">
+        <h1>Install openclimb</h1>
+        <p class="lead">Your Climb runs Wahoo’s firmware. Installing openclimb has four short steps, and the page guides you through each one. It takes a few minutes.</p>
+        <p class="note" id="install-version"></p>
+      </div>
+      <div class="stack">
+        <h2>Before you start</h2>
+        <dl class="terms">
+          <div><dt>Power</dt><dd>Keep the Climb plugged in until the end. While it switches over, there is about one second in which losing power would leave it unable to start. Repairing that means opening it and using a debug probe.</dd></div>
+          <div><dt>Backup</dt><dd>The page saves a backup file for you. Keep it: Wahoo’s firmware cannot be put back without it. It is specific to your Climb and contains Wahoo’s software, so do not share it.</dd></div>
+          <div><dt>This page</dt><dd>Keep it open, and the computer or phone awake and near the Climb.</dd></div>
+        </dl>
+        <label class="check"><input type="checkbox" id="install-ok"> The Climb is plugged in and I will leave it plugged in</label>
+        <button class="primary" id="install-go" disabled>Start installing</button>
+      </div>
+      <button class="quiet foot" data-home>Not now</button>
+    </div>
+  </section>
+
+  <!-- openclimb setup -->
+  <section data-on="setup">
+    <div class="entry first">
+      <div class="stack">
+        <h1>Your Climb is partway through a switch</h1>
+        <p class="lead">It runs “openclimb setup”, the small program used while changing firmware.</p>
+      </div>
+      <div class="stack">
+        <h2>Which way were you going?</h2>
+        <div class="choices">
+          <button class="choice" id="setup-install"><b>Installing openclimb</b><span>Continue with the backup, then install.</span></button>
+          <button class="choice" id="setup-return"><b>Going back to Wahoo’s firmware</b><span>Continue with your backup file.</span></button>
+        </div>
+        <p class="note">Not sure? If your Climb ran openclimb before this, choose “Going back to Wahoo’s firmware”.</p>
+      </div>
+      <button class="quiet foot" data-home>Not now</button>
+    </div>
+  </section>
+
+  <!-- Wahoo's update mode -->
+  <section data-on="dfu">
+    <div class="entry first">
+      <div class="stack">
+        <h1>Your Climb is in update mode</h1>
+        <p class="lead">It is waiting for firmware in Wahoo’s update mode.</p>
+      </div>
+      <div class="stack">
+        <h2>What were you doing?</h2>
+        <div class="choices">
+          <button class="choice" id="dfu-return"><b>Going back to Wahoo’s firmware</b><span>Continue with your backup file.</span></button>
+          <button class="choice" data-home><b>Something else</b><span>Leave the Climb alone for a minute. It restarts by itself, and you can connect again.</span></button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- A guided switch; js/switch.js fills it -->
+  <section data-on="flow">
+    <div class="entry first">
+      <div class="stack">
+        <h1 id="flow-title"></h1>
+        <p class="lead" id="flow-lead"></p>
+      </div>
+      <ol id="flow-steps" class="steps"></ol>
+      <div id="flow-foot" class="foot"></div>
+    </div>
+  </section>
+
+  <section data-on="done">
+    <div class="entry first">
+      <div class="stack">
+        <h1>Wahoo’s firmware is back</h1>
+        <p class="lead">Your Climb runs Wahoo’s firmware 1.0.4 again, with its own factory calibration.</p>
+      </div>
+      <div class="stack">
+        <h2>What now?</h2>
+        <dl class="terms">
+          <div><dt>Ride</dt><dd>Pair the Climb with your KICKR or the Wahoo app as you did before.</dd></div>
+          <div><dt>Backup</dt><dd>Keep the file. You need it if you install openclimb and want to go back again.</dd></div>
+        </dl>
+        <button class="primary" data-home>Finish</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- openclimb -->
+  <section data-on="control">
+    <div class="tabs" role="tablist" aria-label="Your Climb">
+      <button role="tab" id="tab-ride" aria-controls="pane-ride" aria-selected="true">Ride</button>
+      <button role="tab" id="tab-trainer" aria-controls="pane-trainer" aria-selected="false" tabindex="-1">Trainer</button>
+      <button role="tab" id="tab-settings" aria-controls="pane-settings" aria-selected="false" tabindex="-1">Settings</button>
+      <button role="tab" id="tab-device" aria-controls="pane-device" aria-selected="false" tabindex="-1">Firmware</button>
+    </div>
+
+    <div role="tabpanel" id="pane-ride" aria-labelledby="tab-ride">
+      <div id="welcome" class="sign good" hidden style="margin-top: var(--s5)">
+        <h2>openclimb is installed</h2>
+        <p>Your Climb has its factory calibration. Two things are left: choose your trainer here, then choose “openclimb” as the trainer in your riding app.</p>
+        <button class="primary" id="welcome-go">Choose your trainer</button>
+      </div>
+      <div class="entry">
+        <div class="stack"><h2>What it does</h2><p class="note">A tap on the remote’s centre button switches between the two.</p></div>
+        <div class="choices two" role="group" aria-label="What the Climb does">
+          <button class="choice" id="follow" aria-pressed="false"><b>Follow the app</b><span>Tilt with the road</span></button>
+          <button class="choice" id="hold" aria-pressed="false"><b>Hold</b><span>Stay at one grade</span></button>
+        </div>
+      </div>
+      <div class="entry">
+        <div class="stack"><h2>Move it yourself</h2><p class="note">Press and hold Lower or Raise. The Climb stops when you let go. Moving it switches to Hold.</p></div>
+        <div class="stack">
+          <p>Keep hands and cables away from the mast.</p>
+          <div class="moves">
+            <button class="jog" data-dir="2"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 7l7 7 7-7"/></svg>Lower</button>
+            <button class="jog" data-dir="1"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 13l7-7 7 7"/></svg>Raise</button>
+            <button id="level"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M2 10h16"/></svg>Go level</button>
+          </div>
+          <div class="setting goto">
+            <label for="grade">Go to a grade</label>
+            <input type="range" id="grade" min="-10" max="20" step="0.5" value="5">
+            <button id="go">Go to 5.0 %</button>
+          </div>
+        </div>
+      </div>
+      <div class="entry">
+        <div class="stack"><h2>The remote</h2><p class="note">Everything on this tab also works from the remote on the Climb, except going to a set grade.</p></div>
+        <div>
+          <details><summary>Buttons</summary><div class="stack">
+          <table>
+            <thead><tr><th>Button</th><th>What it does</th></tr></thead>
+            <tbody>
+              <tr><td>Tap centre</td><td>Switch between following and holding</td></tr>
+              <tr><td>Double tap centre</td><td>Go level and hold</td></tr>
+              <tr><td>Hold centre</td><td>Clear a fault. While all three lights pulse: allow a firmware change</td></tr>
+              <tr><td>Tap up or down</td><td>1 % steeper or flatter. While following, this is added to the app’s grade</td></tr>
+              <tr><td>Hold up or down</td><td>Move freely, then hold</td></tr>
+            </tbody>
+          </table>
+          </div></details>
+          <details><summary>Lights</summary><div class="stack">
+          <table>
+            <thead><tr><th>Light</th><th>What it means</th></tr></thead>
+            <tbody>
+              <tr><td>Unlocked</td><td>Following. Breathing: level until you pedal again</td></tr>
+              <tr><td>Lock</td><td>Holding. Double blink: a fault stopped the motor</td></tr>
+              <tr><td>Third light</td><td>App and trainer connected. A blip every 3 seconds: the trainer is missing</td></tr>
+              <tr><td>All three pulsing</td><td>This page, or another device, wants to change the firmware. Hold the centre button for two seconds to allow it</td></tr>
+              <tr><td>All dark</td><td>Asleep after a minute without riding. Any button wakes them</td></tr>
+            </tbody>
+          </table>
+          </div></details>
+        </div>
+      </div>
+    </div>
+
+    <div role="tabpanel" id="pane-trainer" aria-labelledby="tab-trainer" hidden>
+      <div class="entry">
+        <div class="stack"><h2>Your trainer</h2><p class="note" id="trainer-now"></p></div>
+        <div class="stack">
+          <ul id="trainers" class="list"></ul>
+          <div class="cluster"><button class="primary" id="scan">Find trainers</button><button id="forget" hidden>Use any trainer</button></div>
+          <p class="note" id="scan-text">Turn the trainer on, or pedal a little to wake it, and close apps that are connected to it directly.</p>
+        </div>
+      </div>
+      <div class="entry">
+        <div class="stack"><h2>Your riding app</h2><p class="note">The Climb is connected to your trainer and passes everything on.</p></div>
+        <dl class="terms">
+          <div><dt>Choose</dt><dd><b>openclimb</b> as the trainer (controllable), and as the source for power and cadence.</dd></div>
+          <div><dt>Leave out</dt><dd>Your own trainer. It is already connected to the Climb.</dd></div>
+        </dl>
+      </div>
+    </div>
+
+    <div role="tabpanel" id="pane-settings" aria-labelledby="tab-settings" hidden>
+      <div class="entry">
+        <div class="stack"><h2>How it feels</h2><p class="note" id="save-state" role="status">Changes are saved on the Climb as you make them.</p></div>
+        <div class="stack">
+          <div class="setting"><label for="set-intensity">Intensity</label><output for="set-intensity"></output>
+            <input type="range" id="set-intensity" min="10" max="150" step="5"><p class="note" id="intensity-text"></p></div>
+          <div class="setting"><label for="set-max">Steepest climb</label><output for="set-max"></output>
+            <input type="range" id="set-max" min="0" max="20" step="0.5"></div>
+          <div class="setting"><label for="set-min">Steepest descent</label><output for="set-min"></output>
+            <input type="range" id="set-min" min="0" max="15" step="0.5"><p class="note">Your Climb reaches about −10 %.</p></div>
+          <div class="setting"><label for="set-auto">Go level when you stop pedalling</label><output for="set-auto"></output>
+            <input type="range" id="set-auto" min="0" max="120" step="5"><p class="note">It tilts again when you pedal. Set to 0 to stay tilted.</p></div>
+          <div class="setting"><label for="set-led">Remote lights</label><output for="set-led"></output>
+            <input type="range" id="set-led" min="0" max="100" step="5"></div>
+        </div>
+      </div>
+      <div class="entry">
+        <div class="stack"><h2>Match it to your bike</h2><p class="note">Do this once for each bike, so that 0 % is level and the grades are right.</p></div>
+        <div class="stack">
+          <h3><label for="set-wheelbase">Distance from the front axle to the rear axle</label></h3>
+          <div class="cluster"><input type="number" inputmode="numeric" id="set-wheelbase" min="600" max="1400" step="1"><span>mm</span></div>
+          <h3>Level</h3>
+          <p>Put a spirit level on something horizontal on your bike and move the Climb until it reads level.</p>
+          <div class="cluster"><button class="jog" data-dir="2">Lower</button><button class="jog" data-dir="1">Raise</button><button id="set-level">This is level</button></div>
+        </div>
+      </div>
+      <div class="entry">
+        <div class="stack"><h2>Fine tuning</h2><p class="note">Most riders never need these.</p></div>
+        <div>
+          <details><summary>Motor</summary><div class="stack">
+            <div class="setting"><label for="set-speed">Motor speed</label><output for="set-speed"></output>
+              <input type="range" id="set-speed" min="20" max="100" step="5"></div>
+            <div class="setting"><label for="set-deadband">Ignore changes smaller than</label><output for="set-deadband"></output>
+              <input type="range" id="set-deadband" min="0.05" max="2" step="0.05"><p class="note">Lower values follow the road more closely and run the motor more often.</p></div>
+          </div></details>
+          <details><summary>Travel calibration</summary><div class="stack">
+            <p>Your Climb’s travel is <span id="travel"></span>. Only change it if grades are clearly wrong near the top and bottom.</p>
+            <div class="cluster"><button id="find-stops">Find the end stops</button><button id="factory-cal" hidden>Use the factory calibration</button></div>
+          </div></details>
+          <details><summary>Defaults</summary><div class="stack">
+            <p>Resets how it feels and the motor. Your trainer, bike and calibration stay as they are.</p>
+            <button id="defaults">Reset to defaults</button>
+          </div></details>
+        </div>
+      </div>
+    </div>
+
+    <div role="tabpanel" id="pane-device" aria-labelledby="tab-device" hidden>
+      <div class="entry" id="update">
+        <div class="stack"><h2 id="update-title"></h2></div>
+        <div class="stack">
+          <p id="update-text"></p>
+          <button class="primary" id="update-go" hidden>Update</button>
+          <div class="work" id="update-work" hidden><progress max="1" value="0" aria-label="Update"></progress><p class="note"></p></div>
+          <details id="news" hidden><summary>What is new</summary><div class="stack" id="news-list"></div></details>
+        </div>
+      </div>
+      <div class="entry">
+        <div class="stack"><h2>Go back to Wahoo’s firmware</h2><p class="note" id="have-backup"></p></div>
+        <div class="stack">
+          <p>Puts Wahoo’s firmware 1.0.4 and your Climb’s own factory settings back, using the backup made when you installed openclimb.</p>
+          <button id="return-go">Go back to Wahoo’s firmware</button>
+        </div>
+      </div>
+      <div class="entry">
+        <div class="stack"><h2>Restart</h2></div>
+        <div class="stack"><p>Restarts the Climb without changing any settings.</p><button id="reboot">Restart the Climb</button></div>
+      </div>
+      <div class="entry">
+        <div class="stack"><h2>Technical details</h2><p class="note">The <a data-file="host/README.md"><code>tools/openclimb</code></a> command installs, goes back and controls the Climb from a terminal. <a data-file="docs/ble-control.md"><code>docs/ble-control.md</code></a> describes the Bluetooth service, and <a data-file="docs/bootstrap.md"><code>docs/bootstrap.md</code></a> the firmware switch.</p></div>
+        <div>
+          <details id="technical"><summary>Live values</summary><div class="stack"><table class="raw"><tbody id="raw"></tbody></table></div></details>
+          <details><summary>Install a firmware file</summary><div class="stack">
+            <p>An openclimb application image (<code>openclimb-&lt;version&gt;.bin</code>). The Climb asks you to hold the centre button on its remote before it accepts the file, checks it before it restarts, and returns to the current firmware by itself if the new one does not start.</p>
+            <p id="other-versions" hidden>Every published version is on <a id="all-releases">the releases page on GitHub</a>.</p>
+            <div class="cluster"><input type="file" id="image" accept=".bin" aria-label="Firmware file"><button id="image-go" disabled>Install this file</button></div>
+          </div></details>
+          <details><summary>Backups kept in this browser</summary><div class="stack"><ul id="backups" class="list"></ul></div></details>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <details class="log" id="logbox" hidden>
+    <summary>Log</summary>
+    <div class="stack"><pre id="log" tabindex="0"></pre><button class="quiet" id="copy-log">Copy the log</button></div>
+  </details>
+</main>
+
+<dialog id="ask">
+  <form method="dialog" class="stack">
+    <h2 id="ask-title"></h2>
+    <p id="ask-text"></p>
+    <div class="cluster"><button class="primary" value="yes" id="ask-yes"></button><button value="no">Cancel</button></div>
+  </form>
+</dialog>
+
+<script type="module" src="js/app.js" onerror="document.getElementById('connect-error').hidden = false"></script>
+</body>
+</html>

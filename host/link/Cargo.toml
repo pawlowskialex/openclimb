@@ -1,0 +1,11 @@
+[package]
+name = "openclimb-link"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+
+[dependencies]
+openclimb-protocol = { path = "../protocol" }
+futures = { version = "0.3", default-features = false, features = ["std", "async-await"] }
+sha2 = "0.10"
+uuid = "1"

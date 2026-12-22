@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+# Runs the openclimb command-line tool (host/cli), building it first if needed.
+# `tools/openclimb --help` lists the commands.
+set -euo pipefail
+host=$(cd "$(dirname "$0")/../host" && pwd)
+(cd "$host" && cargo build --quiet --release -p openclimb-cli)
+exec "$host/target/release/openclimb" "$@"

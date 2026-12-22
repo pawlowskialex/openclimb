@@ -1,0 +1,74 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 470" width="960" height="470" role="img" aria-labelledby="t d" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif">
+  <title id="t">The electronics of the KICKR CLIMB</title>
+  <desc id="d">The remote's three buttons and three lights connect to the nRF52832 on the wireless board. An 8-wire cable carries the speed signal, the SPI bus and the position reading between the nRF52832 and the motor board, where a DRV8308 controller drives the brushless motor through MOSFETs and reads its Hall sensors, and a potentiometer reports the mast's position.</desc>
+  <defs>
+    <marker id="head" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+      <path d="M0 0 L10 5 L0 10 Z" fill="#50636e"/>
+    </marker>
+  </defs>
+  <rect width="960" height="470" rx="14" fill="#ffffff"/>
+  <rect x="0.5" y="0.5" width="959" height="469" rx="14" fill="none" stroke="#d3dde1"/>
+
+  <g font-size="14" font-weight="600" fill="#50636e" letter-spacing="0.6">
+    <text x="40" y="44">REMOTE</text>
+    <text x="250" y="44">WIRELESS BOARD</text>
+    <text x="610" y="44">MOTOR BOARD</text>
+  </g>
+  <rect x="236" y="58" width="252" height="372" rx="10" fill="none" stroke="#d3dde1" stroke-dasharray="5 5"/>
+  <rect x="596" y="58" width="332" height="372" rx="10" fill="none" stroke="#d3dde1" stroke-dasharray="5 5"/>
+
+  <g fill="#eef3f5" stroke="#748791" stroke-width="1.5">
+    <rect x="32" y="96" width="144" height="110" rx="8"/>
+    <rect x="32" y="262" width="144" height="110" rx="8"/>
+    <rect x="612" y="96" width="140" height="166" rx="8"/>
+    <rect x="816" y="96" width="96" height="58" rx="8"/>
+    <rect x="816" y="200" width="96" height="62" rx="8"/>
+    <rect x="612" y="330" width="140" height="62" rx="8"/>
+  </g>
+  <rect x="260" y="96" width="204" height="296" rx="8" fill="#ffc91f" stroke="#16232b" stroke-width="1.5"/>
+
+  <g font-size="17" font-weight="600" fill="#16232b" text-anchor="middle">
+    <text x="104" y="130">3 buttons</text>
+    <text x="104" y="296">3 lights</text>
+    <text x="362" y="224">nRF52832</text>
+    <text x="682" y="170">DRV8308</text>
+    <text x="864" y="131">MOSFETs</text>
+    <text x="864" y="229">Motor</text>
+    <text x="682" y="358">Potentiometer</text>
+  </g>
+  <g font-size="13" fill="#50636e" text-anchor="middle">
+    <text x="104" y="154">down, centre, up</text>
+    <text x="104" y="176">P0.29, P0.30, P0.31</text>
+    <text x="104" y="320">lock, third, unlocked</text>
+    <text x="104" y="342">P0.26, P0.27, P0.28</text>
+    <text x="362" y="246" fill="#16232b">on Wahoo's GEM 2 module</text>
+    <text x="362" y="268" fill="#16232b">Bluetooth and ANT</text>
+    <text x="682" y="192">brushless motor</text>
+    <text x="682" y="210">controller</text>
+    <text x="864" y="248">3 phases</text>
+    <text x="784" y="222">Hall</text>
+    <text x="682" y="378">mast position</text>
+  </g>
+
+  <g stroke="#50636e" stroke-width="2" fill="none">
+    <path d="M184 151 H252" marker-end="url(#head)"/>
+    <path d="M252 317 H184" marker-end="url(#head)"/>
+    <path d="M472 130 H604" marker-end="url(#head)"/>
+    <path d="M472 200 H604" marker-start="url(#head)" marker-end="url(#head)"/>
+    <path d="M604 361 H472" marker-end="url(#head)"/>
+    <path d="M760 125 H808" marker-end="url(#head)"/>
+    <path d="M864 160 V192" marker-end="url(#head)"/>
+    <path d="M808 231 H760" marker-end="url(#head)"/>
+  </g>
+
+  <g font-size="13" fill="#16232b" text-anchor="middle">
+    <text x="538" y="120">speed (PWM)</text>
+    <text x="538" y="148" fill="#50636e">P0.02 to CLKIN</text>
+    <text x="538" y="190">SPI</text>
+    <text x="538" y="218" fill="#50636e">P0.07 to P0.10</text>
+    <text x="538" y="351">position</text>
+    <text x="538" y="379" fill="#50636e">to P0.03 (ADC)</text>
+    <text x="538" y="290" fill="#50636e">8-wire cable,</text>
+    <text x="538" y="308" fill="#50636e">with power and ground</text>
+  </g>
+</svg>

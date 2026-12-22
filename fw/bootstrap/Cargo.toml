@@ -1,0 +1,12 @@
+[package]
+name = "openclimb-bootstrap"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+
+[dependencies]
+cortex-m = { workspace = true }
+cortex-m-rt.workspace = true
+critical-section = "1.2"
+defmt.workspace = true
+defmt-rtt.workspace = true

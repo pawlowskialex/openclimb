@@ -1,0 +1,36 @@
+# Builds the firmware and the host tools, and runs the host tests.
+name: Build and test
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  firmware:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: fw
+    steps:
+      - uses: actions/checkout@v7
+      - run: rustup toolchain install
+      # One crate per build: building them together would merge their
+      # dependencies' features.
+      - run: cargo build --release -p openclimb
+      - run: cargo build --release -p openclimb --features lab
+      - run: cargo build --release -p openclimb-bootloader
+      - run: cargo build --release -p openclimb-bootstrap
+
+  host:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: host
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install the D-Bus headers btleplug needs on Linux
+        run: sudo apt-get update && sudo apt-get install -y libdbus-1-dev pkg-config
+      - run: rustup toolchain install
+      - run: cargo test
+      - run: cargo build -p openclimb-web --target wasm32-unknown-unknown --release

@@ -1,0 +1,82 @@
+# Publishes the web page with the firmware of the latest release.
+name: Web page
+
+on:
+  push:
+    branches: [main]
+    paths: [web/**, host/**, tools/build-site.sh, .github/workflows/pages.yml]
+  release:
+    types: [published, edited, unpublished, deleted]
+  workflow_dispatch:
+
+jobs:
+  # A release runs on its tag, and GitHub Pages only accepts deployments from
+  # the default branch.
+  restart:
+    if: github.event_name == 'release'
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+    steps:
+      - run: gh workflow run pages.yml --ref "$BRANCH"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          BRANCH: ${{ github.event.repository.default_branch }}
+
+  # The page carries the firmware of the latest release, so before the first
+  # release there is nothing to deploy.
+  check:
+    if: github.event_name != 'release'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      released: ${{ steps.look.outputs.released }}
+    steps:
+      - id: look
+        run: |
+          if gh api "repos/$GH_REPO/releases/latest" --silent; then
+            echo "released=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::No release is published yet, so the page is not deployed. Publishing the first release deploys it."
+          fi
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+
+  deploy:
+    needs: check
+    if: needs.check.outputs.released == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    concurrency:
+      group: pages
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install wasm-bindgen
+        run: |
+          version=$(sed -n 's/^wasm-bindgen = "=\(.*\)"$/\1/p' host/web/Cargo.toml)
+          name=wasm-bindgen-$version-x86_64-unknown-linux-musl
+          gh release download "$version" --repo wasm-bindgen/wasm-bindgen --pattern "$name.tar.gz" --dir "$RUNNER_TEMP"
+          tar -xzf "$RUNNER_TEMP/$name.tar.gz" -C "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/$name" >> "$GITHUB_PATH"
+      - name: Build the wasm module
+        run: |
+          (cd host && rustup toolchain install)
+          host/build-web.sh
+      - run: tools/build-site.sh _site
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: _site
+      - id: deploy
+        uses: actions/deploy-pages@v5

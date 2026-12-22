@@ -1,0 +1,15 @@
+# Host-side tools: the command-line tool and the web pages' wasm module share
+# everything but their Bluetooth layer. Separate from fw/, which builds for the
+# Climb's chip.
+[workspace]
+resolver = "2"
+members = ["protocol", "link", "cli", "web"]
+
+[workspace.package]
+edition = "2024"
+version = "0.1.0"
+license = "MIT"
+
+[profile.release]
+opt-level = "s"
+lto = true

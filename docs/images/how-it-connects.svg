@@ -1,0 +1,54 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 400" width="960" height="400" role="img" aria-labelledby="t d" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif">
+  <title id="t">How the Climb is connected with Wahoo's firmware and with openclimb</title>
+  <desc id="d">With Wahoo's firmware the riding app talks to a KICKR trainer, and the KICKR sends the grade to the Climb over ANT. With openclimb the riding app pairs with the Climb over Bluetooth FTMS, and the Climb connects to any FTMS trainer.</desc>
+  <defs>
+    <marker id="head" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+      <path d="M0 0 L10 5 L0 10 Z" fill="#50636e"/>
+    </marker>
+  </defs>
+  <rect width="960" height="400" rx="14" fill="#ffffff"/>
+  <rect x="0.5" y="0.5" width="959" height="399" rx="14" fill="none" stroke="#d3dde1"/>
+
+  <g font-size="15" font-weight="600" fill="#50636e" letter-spacing="0.6">
+    <text x="48" y="48">WITH WAHOO'S FIRMWARE</text>
+    <text x="48" y="232">WITH OPENCLIMB</text>
+  </g>
+  <path d="M48 196 H912" stroke="#d3dde1"/>
+
+  <g font-size="19" font-weight="600" fill="#16232b" text-anchor="middle">
+    <rect x="48" y="68" width="208" height="84" rx="8" fill="#eef3f5" stroke="#748791" stroke-width="1.5"/>
+    <text x="152" y="117">Riding app</text>
+    <rect x="376" y="68" width="208" height="84" rx="8" fill="#eef3f5" stroke="#748791" stroke-width="1.5"/>
+    <text x="480" y="117">KICKR trainer</text>
+    <rect x="704" y="68" width="208" height="84" rx="8" fill="#eef3f5" stroke="#748791" stroke-width="1.5"/>
+    <text x="808" y="117">KICKR CLIMB</text>
+
+    <rect x="48" y="252" width="208" height="84" rx="8" fill="#eef3f5" stroke="#748791" stroke-width="1.5"/>
+    <text x="152" y="301">Riding app</text>
+    <rect x="376" y="252" width="208" height="84" rx="8" fill="#ffc91f" stroke="#16232b" stroke-width="1.5"/>
+    <text x="480" y="291">KICKR CLIMB</text>
+    <text x="480" y="315" font-size="15" font-weight="400">running openclimb</text>
+    <rect x="704" y="252" width="208" height="84" rx="8" fill="#eef3f5" stroke="#748791" stroke-width="1.5"/>
+    <text x="808" y="291">Any trainer</text>
+    <text x="808" y="315" font-size="15" font-weight="400" fill="#50636e">with Bluetooth FTMS</text>
+  </g>
+
+  <g stroke="#50636e" stroke-width="2" fill="none">
+    <path d="M264 110 H368" marker-start="url(#head)" marker-end="url(#head)"/>
+    <path d="M592 110 H696" marker-end="url(#head)"/>
+    <path d="M264 294 H368" marker-start="url(#head)" marker-end="url(#head)"/>
+    <path d="M592 294 H696" marker-start="url(#head)" marker-end="url(#head)"/>
+  </g>
+
+  <g font-size="14" fill="#50636e" text-anchor="middle">
+    <text x="316" y="98">Bluetooth</text>
+    <text x="316" y="132">or ANT+</text>
+    <text x="644" y="98">ANT</text>
+    <text x="644" y="132">grade</text>
+    <text x="316" y="282">Bluetooth</text>
+    <text x="316" y="316">FTMS</text>
+    <text x="644" y="282">Bluetooth</text>
+    <text x="644" y="316">FTMS</text>
+    <text x="480" y="364" fill="#16232b">Takes the grade for the mast and passes everything else on</text>
+  </g>
+</svg>

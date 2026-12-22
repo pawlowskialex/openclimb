@@ -1,0 +1,16 @@
+target/
+__pycache__/
+*.pyc
+.DS_Store
+
+# Written by tools/climb_lab.py
+experiments/
+
+# Built by fw/tools/make-image.sh
+web/firmware/
+web/pkg/
+
+# Contain Wahoo's or Nordic's software, or one Climb's own data
+backups/
+firmware/
+*.okbackup

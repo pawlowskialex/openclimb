@@ -1,0 +1,17 @@
+[package]
+name = "openclimb-cli"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "openclimb"
+path = "src/main.rs"
+
+[dependencies]
+openclimb-link = { path = "../link" }
+btleplug = "0.13"
+clap = { version = "4", features = ["derive"] }
+futures = "0.3"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "time"] }
+ureq = "3"

@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>openclimb design system</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="style.css">
+<style>
+  .swatches { display: grid; grid-template-columns: repeat(auto-fill, minmax(8.5rem, 1fr)); gap: var(--s4); width: 100%; }
+  .swatches div { font: var(--type-note); }
+  .swatches div::before { content: ""; display: block; height: 4rem; margin-bottom: var(--s2); border-radius: var(--corner); background: var(--c); box-shadow: inset 0 0 0 1px var(--line); }
+  .spaces { display: flex; flex-wrap: wrap; align-items: end; gap: var(--s4); font: var(--type-note); }
+  .spaces i { display: block; width: var(--w); height: var(--w); background: var(--control); margin-bottom: var(--s1); }
+  main { padding-top: var(--s6); }
+</style>
+</head>
+<body>
+<main class="wrap">
+  <div class="entry first">
+    <div class="stack"><h1>openclimb design system</h1></div>
+    <div class="stack">
+      <p class="lead">The page is a road up a col. The picture shows where the bike is, the road below it says what is happening, and the page under the road is where you act.</p>
+      <dl class="terms">
+        <div><dt>Yellow is now</dt><dd>The next action, the mode that is on, the step you are at. A group of controls has one yellow item at most, and yellow is never decoration in the interface.</dd></div>
+        <div><dt>The arch is a place</dt><dd>The milestone shape marks a position: the grade, a step, a slider’s value. Things you press are rectangles with a small corner.</dd></div>
+        <div><dt>One layout</dt><dd>Every screen is made of entries: what it is about on the left, what to do on the right. On a phone the two stack in that order.</dd></div>
+        <div><dt>Detail on request</dt><dd>What every rider needs is open. What some need is in a closed section with a plain name, at the end of its tab.</dd></div>
+        <div><dt>Red stops</dt><dd>Red and green text and signs mean stopped and good. The red bike belongs to the picture, where colours carry no meaning.</dd></div>
+      </dl>
+    </div>
+  </div>
+
+  <div class="entry">
+    <div class="stack"><h2>Colour</h2><p class="note">Every colour is a token with a light and a dark value. Use the token for its meaning, not for its look.</p></div>
+    <div class="stack">
+      <h3>Surfaces and text</h3>
+      <div class="swatches"><div style="--c:var(--page)">page</div><div style="--c:var(--raised)">raised</div><div style="--c:var(--road)">road</div><div style="--c:var(--ink)">ink</div><div style="--c:var(--muted)">muted</div><div style="--c:var(--line)">line</div><div style="--c:var(--control)">control</div></div>
+      <h3>Meaning</h3>
+      <div class="swatches"><div style="--c:var(--now)">now</div><div style="--c:var(--now-tint)">now-tint</div><div style="--c:var(--good)">good</div><div style="--c:var(--good-tint)">good-tint</div><div style="--c:var(--stop)">stop</div><div style="--c:var(--stop-tint)">stop-tint</div></div>
+      <h3>Picture only</h3>
+      <div class="swatches"><div style="--c:var(--sky)">sky</div><div style="--c:var(--far)">far</div><div style="--c:var(--mid)">mid</div><div style="--c:var(--near)">near</div><div style="--c:var(--snow)">snow</div><div style="--c:var(--paint)">paint</div><div style="--c:var(--machine)">machine</div></div>
+    </div>
+  </div>
+
+  <div class="entry">
+    <div class="stack"><h2>Type</h2><p class="note">Barlow comes from road signs. The condensed cut is for signs: titles, values, milestones. The regular cut is for reading.</p></div>
+    <dl class="terms">
+      <div><dt>display</dt><dd style="font:var(--type-display)">Col du Galibier</dd></div>
+      <div><dt>title</dt><dd style="font:var(--type-title)">Move it yourself</dd></div>
+      <div><dt>value</dt><dd style="font:var(--type-value)">−10.0 %</dd></div>
+      <div><dt>lead</dt><dd style="font:var(--type-lead)">One paragraph under a display title.</dd></div>
+      <div><dt>body</dt><dd>Everything you read or do.</dd></div>
+      <div><dt>label</dt><dd style="font:var(--type-label)">Names of controls and terms</dd></div>
+      <div><dt>note</dt><dd class="note">Explanations beside a control. Nothing you must read to be safe.</dd></div>
+    </dl>
+  </div>
+
+  <div class="entry">
+    <div class="stack"><h2>Space and shape</h2><p class="note">Gaps come from this scale. Inside a group use s2 to s4, between groups s5 and up. Controls are at least 3rem high, for sweaty hands.</p></div>
+    <div class="stack">
+      <div class="spaces"><span><i style="--w:var(--s1)"></i>s1</span><span><i style="--w:var(--s2)"></i>s2</span><span><i style="--w:var(--s3)"></i>s3</span><span><i style="--w:var(--s4)"></i>s4</span><span><i style="--w:var(--s5)"></i>s5</span><span><i style="--w:var(--s6)"></i>s6</span><span><i style="--w:var(--s7)"></i>s7</span><span><i style="--w:var(--s8)"></i>s8</span></div>
+    </div>
+  </div>
+
+  <div class="entry">
+    <div class="stack"><h2>Buttons</h2><p class="note">Primary for the next action. Plain for everything else. Quiet for leaving or undoing.</p></div>
+    <div class="stack">
+      <div class="cluster"><button class="primary">Install openclimb</button><button>Restart the Climb</button><button class="quiet">Not now</button></div>
+      <div class="cluster"><button class="primary" disabled>Install openclimb</button><button disabled>Restart the Climb</button></div>
+      <div class="choices two"><button class="choice" aria-pressed="true"><b>Follow the app</b><span>Tilt with the road</span></button><button class="choice" aria-pressed="false"><b>Hold</b><span>Stay at one grade</span></button></div>
+    </div>
+  </div>
+
+  <div class="entry">
+    <div class="stack"><h2>Inputs</h2><p class="note">A slider shows its value in the sign type, and says in a note what the value does.</p></div>
+    <div class="stack">
+      <div class="setting"><label for="d1">Intensity</label><output>70 %</output><input type="range" id="d1" value="45"><p class="note">A 10 % climb in the app becomes 7.0 % on your bike.</p></div>
+      <div class="cluster"><input type="number" value="1005" aria-label="Distance"><span>mm</span></div>
+      <label class="check"><input type="checkbox" checked> The Climb is plugged in</label>
+    </div>
+  </div>
+
+  <div class="entry">
+    <div class="stack"><h2>Signs</h2><p class="note">A message that needs attention, framed like a road sign. It says what happened, then what to do.</p></div>
+    <div class="stack">
+      <div class="sign"><h2>Connection lost</h2><p>Reconnecting to your Climb…</p></div>
+      <div class="sign good"><h2>openclimb is installed</h2><p>Choose your trainer next.</p></div>
+      <div class="sign stop"><h2>A move took too long</h2><p>Check that nothing holds the mast back, then clear the fault.</p></div>
+    </div>
+  </div>
+
+  <div class="entry">
+    <div class="stack"><h2>Steps</h2><p class="note">Milestones along a route. The picture above the steps shows the same milestones, and the road turns yellow as the work proceeds.</p></div>
+    <ol class="steps">
+      <li class="done"><h2>Back up your Climb</h2></li>
+      <li class="now"><h2>Install openclimb</h2><div class="body"><div class="work"><progress max="1" value=".6" aria-label="Example"></progress><p class="note">Writing openclimb…</p></div></div></li>
+      <li class="todo"><h2>Connect to openclimb</h2></li>
+    </ol>
+  </div>
+
+  <div class="entry">
+    <div class="stack"><h2>Lists and details</h2></div>
+    <div>
+      <dl class="terms"><div><dt>Term</dt><dd>What it means, in a sentence.</dd></div><div><dt>Another</dt><dd>Rows are divided by a line, not boxed.</dd></div></dl>
+      <details><summary>A closed section</summary><div class="stack"><p>Its name says what is inside.</p></div></details>
+    </div>
+  </div>
+
+  <div class="entry">
+    <div class="stack"><h2>Words</h2></div>
+    <dl class="terms">
+      <div><dt>Names</dt><dd>“The Climb” is the machine, “openclimb” the firmware. Write names as the browser’s list shows them: “DFU”, “openclimb setup”.</dd></div>
+      <div><dt>Buttons</dt><dd>Say what happens: “Use this backup”, not “OK”.</dd></div>
+      <div><dt>Failures</dt><dd>Say what went wrong, what state the Climb is in, and what to do.</dd></div>
+      <div><dt>Danger</dt><dd>Say it once, before the button that causes it, in body text.</dd></div>
+    </dl>
+  </div>
+</main>
+</body>
+</html>
