@@ -193,7 +193,8 @@ fn set_field(s: &mut Settings, change: &str) -> Result<()> {
     let (k, v) = change.split_once('=').ok_or("settings are changed as key=value")?;
     let n: i64 = v.parse().map_err(|_| format!("{v} is not a number"))?;
     match k {
-        "intensity" => s.intensity = n as u8,
+        "intensity" => s.intensity = n as u16,
+        "descent_intensity" => s.descent_intensity = n as u16,
         "speed" => s.speed = n as u8,
         "deadband" => s.deadband = n as u8,
         "auto_level_s" => s.auto_level_s = n as u8,

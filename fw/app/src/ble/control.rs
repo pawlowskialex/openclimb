@@ -174,6 +174,7 @@ mod lab_cmd {
     pub const READ_REGISTER: u8 = 0x42;
     pub const FREEZE: u8 = 0x43;
     pub const CAPTURE: u8 = 0x44;
+    pub const CREEP: u8 = 0x45;
 }
 
 /// A jog started over Bluetooth is running; it ends with the connection.
@@ -257,6 +258,10 @@ pub async fn command(flash: &SharedFlash, data: &[u8]) {
         [lab_cmd::READ_REGISTER, reg] => to_motor(Command::ReadRegister(*reg)),
         #[cfg(feature = "lab")]
         [lab_cmd::CAPTURE, reg] => to_motor(Command::Capture(*reg)),
+        #[cfg(feature = "lab")]
+        [lab_cmd::CREEP, lo, hi, tenths] => {
+            to_motor(Command::Creep(i16::from_le_bytes([*lo, *hi]), *tenths as u16 * 10))
+        }
         // Stops the CPU with interrupts off until the watchdog resets it, to
         // test that the motor stops when the firmware does.
         #[cfg(feature = "lab")]

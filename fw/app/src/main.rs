@@ -54,7 +54,11 @@ async fn main(spawner: Spawner) {
     spawner.spawn(update::watchdog_task().unwrap());
 
     let mut pwm_config = pwm::SimpleConfig::default();
-    pwm_config.prescaler = pwm::Prescaler::Div4;
+    pwm_config.prescaler = if cfg!(feature = "lab") {
+        pwm::Prescaler::Div1
+    } else {
+        pwm::Prescaler::Div4
+    };
     pwm_config.max_duty = motor::PWM_TOP;
     pwm_config.ch0_idle_level = Level::Low;
     let pwm = SimplePwm::new_1ch(p.PWM0, p.P0_02, &pwm_config);

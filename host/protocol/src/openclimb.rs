@@ -197,12 +197,20 @@ impl Status {
     }
 }
 
-pub const SETTINGS_LEN: usize = 18;
+/// What firmware up to 0.6.0 sends: no intensities at the end.
+pub const SETTINGS_LEN_SHORT: usize = 18;
+pub const SETTINGS_LEN: usize = 22;
+/// The most the single intensity byte holds, which is all firmware up to
+/// 0.6.0 accepts.
+pub const INTENSITY_SHORT_MAX: u16 = 150;
 
 /// The rider settings and calibration (settings characteristic, format 2).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Settings {
-    pub intensity: u8,
+    /// Share of the app's grade on climbs, percent.
+    pub intensity: u16,
+    /// The same on descents. Firmware up to 0.6.0 uses `intensity` for both.
+    pub descent_intensity: u16,
     pub speed: u8,
     /// 0.01 %.
     pub deadband: u8,
@@ -219,16 +227,22 @@ pub struct Settings {
 
 impl Settings {
     pub fn decode(d: &[u8]) -> Option<Self> {
-        if d.len() < SETTINGS_LEN {
+        if d.len() < SETTINGS_LEN_SHORT {
             return None;
         }
+        let (intensity, descent_intensity) = if d.len() >= SETTINGS_LEN {
+            (u16_at(d, 18), u16_at(d, 20))
+        } else {
+            (d[1] as u16, d[1] as u16)
+        };
         Some(Self {
-            intensity: d[1],
+            intensity,
+            descent_intensity,
             speed: d[2],
             deadband: d[3],
             auto_level_s: d[4],
             // Format 1 (firmware 0.2.x) had no brightness.
-            led_brightness: if d[0] >= 2 { d[5] } else { 40 },
+            led_brightness: if d[0] >= 2 { d[5] } else { 100 },
             max_grade: i16_at(d, 6),
             min_grade: i16_at(d, 8),
             wheelbase_mm: u16_at(d, 10),
@@ -241,7 +255,7 @@ impl Settings {
     pub fn encode(&self) -> Vec<u8> {
         let mut v = alloc::vec![
             2,
-            self.intensity,
+            self.intensity.min(INTENSITY_SHORT_MAX) as u8,
             self.speed,
             self.deadband,
             self.auto_level_s,
@@ -254,6 +268,8 @@ impl Settings {
             self.level,
             self.pot_min,
             self.pot_max,
+            self.intensity,
+            self.descent_intensity,
         ] {
             v.extend_from_slice(&w.to_le_bytes());
         }

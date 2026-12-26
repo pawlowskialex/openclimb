@@ -157,6 +157,38 @@ Measured with openclimb's 100 Hz trace and a microphone on the mast
   strength. With Wahoo's values at 60 % going up, 92 % of the tonal energy is
   on multiples of 249 Hz.
 
+### Low speeds and a rider's weight
+
+Measured on 2026-12-26 with `tools/climb_lab.py` (`lowspeed`, `creep`,
+`load`), once with a bike and nobody on it and once with a rider sitting on
+it. Speeds are in pot counts per second; 92 counts are 1 % of grade.
+
+| Drive level | Up, empty | Up, rider | Down, empty | Down, rider |
+|---|---|---|---|---|
+| 12 % | 70 | 0 | 82 | 58 |
+| 15 % | 94 | 0 | 107 | 83 |
+| 20 % | 134 | 46 | 148 | 127 |
+| 30 % | 212 | 133 | 226 | 198 |
+| 50 % | 368 | 275 | 387 | 353 |
+| 100 % | 727 | 624 | 753 | 732 |
+
+- **Lowest levels.** With nothing on it the mast moves from a 5 % drive level
+  upwards and 4 % downwards, at about 12 counts per second, and the level that
+  starts it also keeps it moving. Lifting a rider from rest takes 15 to 20 %;
+  kept moving by a controller, 14 % is enough.
+- **Per percent of drive level** the mast gains about 7.4 counts per second in
+  every case; the load shifts the level at which it starts to move.
+- **Play.** After a reversal the motor turns for about 11 counts' worth before
+  the mast follows: 0.16 s at 12 %, 0.4 s at 7 %, 1.0 s at 5 %. A move in the
+  same direction as the one before starts within 0.08 s.
+- **Following a slowly moving reference** under a PI controller that only
+  drives one way, the mast stays within 1 to 1.5 counts on average at 5 to 70
+  counts per second, in both directions and under both loads. At 20 counts
+  per second and more it moves without pausing; at 5 it moves in hops of a
+  few counts with pauses of up to 0.9 s. The controller settles at 4 to 12 %
+  upwards with nothing on the mast and at 14 to 22 % under the rider (with
+  the test's highest drive level raised from 20 to 25 %).
+
 ### Sine drive is unsafe on this hardware
 
 With ENSINE set, the DRV8308 commutates from a timer and a single Hall sensor

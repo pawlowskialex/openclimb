@@ -115,5 +115,14 @@ fn settings_round_trip() {
         (s.max_grade, s.min_grade, s.pot_min, s.pot_max),
         (2000, -1000, 626, 3326)
     );
-    assert_eq!(s.encode(), raw);
+    assert_eq!((s.intensity, s.descent_intensity), (100, 100));
+    let mut long = raw.to_vec();
+    long.extend_from_slice(&[100, 0, 100, 0]);
+    assert_eq!(s.encode(), long);
+
+    let mut zwift = s;
+    (zwift.intensity, zwift.descent_intensity) = (200, 400);
+    let sent = zwift.encode();
+    assert_eq!((sent[1], &sent[18..]), (150, &[200, 0, 0x90, 0x01][..]));
+    assert_eq!(crate::openclimb::Settings::decode(&sent), Some(zwift));
 }

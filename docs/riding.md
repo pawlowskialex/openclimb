@@ -9,13 +9,17 @@ app sends for the road moves the mast.
 ## Pairing
 
 1. Plug the Climb in and wake the trainer (turn it on, or pedal a little).
-   The Climb connects to the trainer you chose on the web page, or to the
-   strongest FTMS trainer in range if you did not choose one.
 2. In the riding app, pair **openclimb** as the controllable trainer and as
-   the source of power and cadence.
-3. Leave your own trainer out of the app's pairing screen. It is already
-   connected to the Climb, and most trainers accept only one Bluetooth
-   connection.
+   the source of power and cadence. The Climb then connects to the trainer
+   you chose on the web page, or to the strongest FTMS trainer in range if
+   you did not choose one. That takes a few seconds.
+3. Leave your own trainer out of the app's pairing screen. Most trainers
+   accept only one Bluetooth connection, and the Climb needs it.
+
+The Climb holds the connection to the trainer only while an app or the web
+page is connected to the Climb, and lets it go half a minute after they have
+gone. The rest of the time the trainer is free for other uses, such as its
+maker's app.
 
 Everything the app sends to the trainer (resistance, ERG targets, simulation
 parameters) is passed on, and the trainer's data comes back to the app. The
@@ -30,10 +34,16 @@ switches between them.
 ![The Ride tab of the web page: the bike, the current grade and the two modes](images/dashboard.png)
 
 - **Follow.** The mast follows the grade from the app. The grade is scaled by
-  the intensity setting, kept within the steepest climb and descent you set,
-  and changes smaller than 0.5 % are ignored so the motor does not run for
-  every ripple in the road. When you stop pedalling for 20 seconds, or the app
-  disconnects, the Climb goes level; it tilts again when you pedal.
+  the intensity settings and kept within the steepest climb and descent you
+  set. Apps send the grade in steps, about once a second; the Climb draws a
+  straight line from each value to the next and moves along it without
+  stopping, as slowly as the road changes, so a climb that steepens gradually
+  tilts the bike gradually. The motor finds the power it needs by itself, so
+  this works the same for a light and a heavy rider. A grade that wavers by
+  less than 0.25 % does not move the mast.
+  When you stop for 20 seconds, or the app disconnects, the Climb goes level;
+  it tilts again when you pedal. Coasting down a hill is not stopping: the
+  Climb stays tilted as long as the app's grade keeps changing.
 - **Hold.** The mast stays at one grade and ignores the app. Moving the Climb
   yourself, from the remote or the web page, switches to Hold.
 
@@ -65,15 +75,24 @@ shows and changes the same values with `tools/openclimb settings`.
 
 | Setting | What it does | Range | Default |
 |---|---|---|---|
-| Intensity | Share of the app's grade the mast follows. At 50 %, a 10 % climb tilts the bike 5 % | 10–150 % | 100 % |
+| Intensity | Share of the app's grade the mast follows on climbs. At 50 %, a 10 % climb tilts the bike 5 % | 10–300 % | 100 % |
+| Intensity on descents | The same for descents | 10–500 % | 100 % |
 | Steepest climb | Upper limit of the grade | 0–20 % | 20 % |
 | Steepest descent | Lower limit of the grade | 0 to −15 % | −10 % |
-| Go level when you stop pedalling | Seconds without pedalling, or without an app, before the Climb goes level. 0 keeps it tilted | 0–120 s | 20 s |
-| Remote lights | Brightness of the lights on the remote. 0 keeps them dark | 0–100 % | 40 % |
+| Go level when you stop pedalling | Seconds without pedalling and without a change in the app's grade, or without an app, before the Climb goes level. 0 keeps it tilted | 0–120 s | 20 s |
+| Remote lights | Brightness of the lights on the remote. 0 keeps them dark | 0–100 % | 100 % |
 | Motor speed | How fast the mast moves | 20–100 % | 100 % |
-| Ignore changes smaller than | The smallest change of the app's grade that moves the mast | 0.05–2 % | 0.5 % |
+| Ignore ripples smaller than | A grade that wavers by less than this does not move the mast. A grade that keeps rising or falling is followed all the way | 0.05–2 % | 0.25 % |
 
 The mechanics of the Climb reach about −10 % to +20 %, depending on the bike.
+
+**Zwift** sends the trainer only part of the road's grade: half of it at its
+default trainer difficulty of 50 %, and half of that again on descents. To
+tilt the bike by the grade the screen shows, either set Zwift's trainer
+difficulty to 100 % and the intensity on descents to 200 %, or leave Zwift at
+50 % and set the intensity to 200 % and the intensity on descents to 400 %.
+Other trainer difficulties work the same way: divide 100 by the difficulty
+for climbs, and double that for descents.
 
 ## Matching it to your bike
 
@@ -100,7 +119,7 @@ lock light double-blinks, and the web page says what happened.
 |---|---|
 | Position sensor out of range | The position reading is outside what the sensor can produce. Check the cable between the two boards if the Climb was opened |
 | Stall | The motor was driven and the mast did not move. Something blocks it, or it is at an end stop |
-| Move took too long | A move lasted more than 10 seconds |
+| Could not get to the grade | A move to a grade lasted more than 10 seconds, or the mast stayed far behind the grade it was following for 3 seconds without getting closer |
 | Motor driver not responding | The motor driver chip did not answer |
 | Moved the wrong way | The mast moved against the commanded direction |
 

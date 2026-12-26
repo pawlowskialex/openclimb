@@ -19,7 +19,7 @@ pub const FAULT_CLEAR_MS: usize = 3;
 pub const JOG_DUTY: usize = 4;
 /// Bits of [`trace`].
 pub const TRACE: usize = 5;
-/// Lowest drive level of a positioning move, percent.
+/// Lowest drive level of a positioning move, percent, before any boost.
 pub const DUTY_MIN: usize = 6;
 /// Extra duty per pot count of remaining error, in hundredths of a percent.
 pub const DUTY_PER_COUNT: usize = 7;
@@ -46,7 +46,28 @@ pub const SPI_SPEED: usize = 18;
 /// Non-zero makes the driver turn the motor against the commanded direction,
 /// to test that the firmware notices.
 pub const INVERT_DIRECTION: usize = 19;
-const COUNT: usize = 20;
+/// Drive level added to a positioning move each time the mast is found not to
+/// advance, in tenths of a percent; 0 = never.
+pub const BOOST_STEP: usize = 20;
+/// Added to the drive level of a jog, in hundredths of a percent.
+pub const JOG_DUTY_FINE: usize = 21;
+/// The creep test's controller: drive level per count the mast is behind its
+/// reference, in hundredths of a percent.
+pub const CREEP_KP: usize = 22;
+/// Drive level gained per second for each count behind, in hundredths of a
+/// percent.
+pub const CREEP_KI: usize = 23;
+/// Highest drive level of a creep, percent; the firmware allows 25 at most.
+pub const CREEP_MAX_DUTY: usize = 24;
+/// Drive level a creep starts from, in tenths of a percent.
+pub const CREEP_START_DUTY: usize = 25;
+/// Following: drive level per count the mast is behind the grade it follows,
+/// in hundredths of a percent, up to [`crate::motor`]'s knee.
+pub const FOLLOW_KP: usize = 26;
+/// Following: drive level gained per second for each count behind, in
+/// hundredths of a percent.
+pub const FOLLOW_KI: usize = 27;
+const COUNT: usize = 28;
 
 pub mod stop_mode {
     pub const DISABLE: u16 = 0;
@@ -60,7 +81,10 @@ pub mod stop_mode {
 /// oversampling brings the pot noise down to 0.6 counts, which is what lets
 /// the mast stop within 3 counts of the target without hunting; the fault bits
 /// the charge pump sets while the driver wakes are cleared 20 ms after
-/// enabling it.
+/// enabling it. At the lowest drive level of a positioning move the mast
+/// moves at about 70 counts per second with nothing on it and not at all
+/// upwards under a rider, which is what the boost and the following
+/// controller's own level are for.
 const DEFAULTS: [(usize, u16); COUNT] = [
     (STOP_MODE, stop_mode::DISABLE),
     (IDLE_OFF_MS, 3000),
@@ -68,7 +92,7 @@ const DEFAULTS: [(usize, u16); COUNT] = [
     (FAULT_CLEAR_MS, 20),
     (JOG_DUTY, 60),
     (TRACE, 0),
-    (DUTY_MIN, 25),
+    (DUTY_MIN, 12),
     (DUTY_PER_COUNT, 25),
     (DEADBAND, 3),
     (RESTART, 8),
@@ -82,6 +106,14 @@ const DEFAULTS: [(usize, u16); COUNT] = [
     (POLL_COUNT, 1),
     (SPI_SPEED, 0),
     (INVERT_DIRECTION, 0),
+    (BOOST_STEP, 30),
+    (JOG_DUTY_FINE, 0),
+    (CREEP_KP, 50),
+    (CREEP_KI, 200),
+    (CREEP_MAX_DUTY, 20),
+    (CREEP_START_DUTY, 60),
+    (FOLLOW_KP, 100),
+    (FOLLOW_KI, 200),
 ];
 
 const _: () = {

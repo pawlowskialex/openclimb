@@ -23,8 +23,8 @@ belong to the tuning aids below; clients that only want the status skip them.
 | 6 | i16 | target grade, 0.01 %; 0x7FFF = none |
 | 8 | u8 | motor: 0 off, 1 up, 2 down |
 | 9 | u8 | drive level, % |
-| 10 | u8 | latched fault: 0 none, 1 pot out of range, 2 stall, 3 move timeout, 4 driver chip not responding, 5 the mast moved against the commanded direction. A fault stops the motor and stays until command `03` |
-| 11 | u8 | DRV8308 fault bits (register 0x2A) at the end of the last move: bit 0 motor overcurrent, 1 charge pump overcurrent, 2 overtemperature, 3 supply undervoltage, 4 charge pump undervoltage, 5 supply overvoltage |
+| 10 | u8 | latched fault: 0 none, 1 pot out of range, 2 stall, 3 a move to a grade took more than 10 s, or a following run stayed far behind without closing in, 4 driver chip not responding, 5 the mast moved against the commanded direction. A fault stops the motor and stays until command `03` |
+| 11 | u8 | DRV8308 fault bits (register 0x2A) at the end of the last move, or as read every 2 s while following a grade: bit 0 motor overcurrent, 1 charge pump overcurrent, 2 overtemperature, 3 supply undervoltage, 4 charge pump undervoltage, 5 supply overvoltage |
 | 12 | u32 | uptime, seconds |
 | 16 | u8 | mode: 0 following the app, 1 holding, 2 finding end stops |
 | 17 | u8 | bit 0: levelled because the rider stopped pedalling; bit 1: an FTMS app is connected |
@@ -60,6 +60,10 @@ these commands can switch off what protects the mast.
 
 Nothing here is stored; a reboot restores the defaults.
 
+A firmware with the tuning aids sets the drive level in steps of 0.15 %
+(PWM0 at 16 MHz counting to 656) instead of the 0.6 % of released images
+(4 MHz, 164); the frequency on CLKIN is the same.
+
 | Command | Action |
 |---|---|
 | `40 <index> <u16>` | set a motor parameter (table below) |
@@ -67,6 +71,7 @@ Nothing here is stored; a reboot restores the defaults.
 | `42 <reg>` | read a DRV8308 register; the answer is a status notification `A1 <reg> <u16>` |
 | `43 DE AD` | stop the CPU until the watchdog resets it (8 s), to test that the motor stops with it |
 | `44 <reg>` | read a DRV8308 register 1280 times in a row (about 0.3 s, during which the motor keeps its drive level and the travel limits are not checked); the answer is a status notification `A2 <reg> <u32 duration, µs> <u8 count of reads that returned neither 0xFFFF nor the usual value> <u16 last such value>` followed by 160 bytes with one bit per read, least significant first, set where the read returned 0xFFFF |
+| `45 <i16 rate> <u8 time>` | creep test: for `time` tenths of a second (9 s at most) the mast follows a reference that moves away from where it is at `rate` tenths of a pot count per second (negative: down, 100 counts per second at most), under a PI controller that only drives in that direction (parameters 22–25). It ends early after 500 counts, at an end of the travel, at a fault or at any other command |
 
 | Index | Parameter | Default |
 |---|---|---|
@@ -76,7 +81,7 @@ Nothing here is stored; a reboot restores the defaults.
 | 3 | ms after enabling the driver at which its fault bits are cleared; 0 never | 20 |
 | 4 | drive level of a `04` move, % | 60 |
 | 5 | trace: bit 0 on; bit 1 also read a DRV8308 register (index 16, as often as index 17 says) on ticks where the motor is driven | 0 |
-| 6 | lowest drive level of a positioning move, % | 25 |
+| 6 | lowest drive level of a positioning move, %, before any boost (index 20) | 12 |
 | 7 | extra drive level per pot count of remaining distance, 0.01 % | 25 |
 | 8 | stop when this close to the target, pot counts | 3 |
 | 9 | once stopped, move again only beyond this distance, pot counts | 8 |
@@ -90,34 +95,48 @@ Nothing here is stored; a reboot restores the defaults.
 | 17 | reads of it per tick, 1–15 | 1 |
 | 18 | SPI clock while tracing: 125 kHz doubled this many times, at most 3 | 0 |
 | 19 | non-zero turns the motor against the commanded direction, to test the wrong-direction fault | 0 |
+| 20 | drive level added to a positioning move each time the mast advanced less than 2 counts in 150 ms at the level asked for, 0.1 %; the boost lasts until the move ends and lifts the lowest level to 45 % at most; 0 never | 30 |
+| 21 | added to the drive level of a `04` move, 0.01 % | 0 |
+| 22 | creep test (`45`): drive level per count the mast is behind its reference, 0.01 % | 50 |
+| 23 | creep test: drive level gained per second for each count behind, 0.01 % | 200 |
+| 24 | creep test: highest drive level, %; 25 at most | 20 |
+| 25 | creep test: drive level it starts from, 0.1 % | 60 |
+| 26 | following: drive level per count the mast is behind the grade, up to 8 counts, 0.01 % | 100 |
+| 27 | following: drive level gained per second for each count behind, within 16 counts, 0.01 % | 200 |
 
 While the trace is on, status notifications starting with `A0` carry one
 10-byte record per 10 ms control tick: tick number (u16), pot (u16), drive
 level in 0.5 % (u8), flags (bits 0–1 motor off/up/down, bit 2 driver enabled,
 bit 3 braking, bit 4 fault latched), the last value read from the traced
-DRV8308 register (u16), spread of the four pot readings in the tick (u8), and
+DRV8308 register or, while bit 1 of the trace parameter is clear, the PWM
+compare value (u16; 656 is a drive level of 100 %), spread of the four pot
+readings in the tick (u8), and
 a count of the tick's register reads that returned 0xFFFF (low four bits) and
 that returned neither 0xFFFF nor the last value (high four bits).
 
 ## Settings `6f6b0007` (read, write)
 
-18 bytes. A write with any value out of range is ignored; read back to check.
+22 bytes. A write with any value out of range is ignored; read back to check.
 Format 1 (firmware 0.2.x) has no LED brightness; byte 5 is reserved there.
+Firmware up to 0.6.0 sends and stores only the first 18 bytes. A write of 18
+bytes is accepted and sets both intensities from byte 1.
 
 | Offset | Type | Meaning | Range | Default |
 |---|---|---|---|---|
 | 0 | u8 | format version | 2 | |
-| 1 | u8 | climb intensity: share of the app's grade, % | 10–150 | 100 |
+| 1 | u8 | the intensity on climbs (offset 18), or 150 if that is more; only read from an 18-byte write | 10–150 | 100 |
 | 2 | u8 | motor speed, % | 20–100 | 100 |
-| 3 | u8 | smallest app grade change that moves the mast, 0.01 % | 5–200 | 50 |
-| 4 | u8 | seconds without pedalling (or without an app) before going level; 0 never | 0–255 | 20 |
-| 5 | u8 | remote LED brightness, %; 0 keeps them dark | 0–100 | 40 |
+| 3 | u8 | ripples in the app's grade smaller than this do not move the mast, 0.01 %: the mast stays within half of it of the app's averaged grade | 5–200 | 25 |
+| 4 | u8 | seconds without pedalling and without a change in the app's grade (or without an app) before going level; 0 never | 0–255 | 20 |
+| 5 | u8 | remote LED brightness, %; 0 keeps them dark | 0–100 | 100 |
 | 6 | i16 | steepest climb, 0.01 % | 0–2000 | 2000 |
 | 8 | i16 | steepest descent, 0.01 % (negative) | −1500–0 | −1000 |
 | 10 | u16 | wheelbase, mm | 600–1400 | 1005 |
 | 12 | u16 | mast height at level, 0.1 mm | 2000–4500 | 3400 |
 | 14 | u16 | pot reading at the lower calibrated end | ≥ 200 | 626 |
 | 16 | u16 | pot reading at the upper calibrated end | ≤ 3900, ≥ lower + 1000 | 3326 |
+| 18 | u16 | intensity on climbs: share of the app's grade when it is 0 or above, % | 10–300 | 100 |
+| 20 | u16 | intensity on descents: share of the app's grade when it is below 0, % | 10–500 | 100 |
 
 Grade model (Wahoo's): mast height = 238.4 + (pot − lower) × 296.8 / (upper − lower) mm,
 grade % = (height × 0.996 − level) × 100 / wheelbase. The defaults are the

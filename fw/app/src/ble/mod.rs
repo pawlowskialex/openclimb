@@ -10,11 +10,13 @@ use core::cell::Cell;
 use core::sync::atomic::AtomicBool;
 
 use embassy_futures::join::join4;
+use embassy_futures::select::{Either, select};
 use embassy_nrf::mode::Async;
 use embassy_nrf::{Peri, peripherals, rng};
 use embassy_sync::blocking_mutex::Mutex;
 use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
 use embassy_sync::channel::Channel;
+use embassy_sync::signal::Signal;
 use nrf_sdc::mpsl::MultiprotocolServiceLayer;
 use nrf_sdc::{self as sdc, mpsl};
 use static_cell::StaticCell;
@@ -51,9 +53,21 @@ pub static CP_RESPONSES: Channel<CriticalSectionRawMutex, ftms::Value, 2> = Chan
 pub static TO_TRAINER: Channel<CriticalSectionRawMutex, ftms::Value, 2> = Channel::new();
 pub static TRAINER_CONNECTED: AtomicBool = AtomicBool::new(false);
 pub static CURRENT_TRAINER: Mutex<CriticalSectionRawMutex, Cell<Option<Address>>> = Mutex::new(Cell::new(None));
-/// The app's most recent Set Indoor Bike Simulation Parameters write, re-sent
-/// to the trainer after it reconnects.
-pub static LAST_SIMULATION: Mutex<CriticalSectionRawMutex, Cell<Option<[u8; 7]>>> = Mutex::new(Cell::new(None));
+/// A phone or computer is connected to the Climb. The trainer is connected
+/// only while one is, and for a short while after.
+pub static CLIENT_CONNECTED: AtomicBool = AtomicBool::new(false);
+pub static CLIENT_CHANGED: Signal<CriticalSectionRawMutex, ()> = Signal::new();
+/// The app's most recent control point write that sets a target (power,
+/// resistance, simulation parameters), sent to the trainer when it connects.
+pub static LAST_TARGET: Mutex<CriticalSectionRawMutex, Cell<Option<ftms::Target>>> = Mutex::new(Cell::new(None));
+
+/// The trainer's fixed values differ from the stored ones and need saving.
+pub static TRAINER_VALUES_CHANGED: Signal<CriticalSectionRawMutex, ()> = Signal::new();
+
+pub fn set_client_connected(connected: bool) {
+    CLIENT_CONNECTED.store(connected, core::sync::atomic::Ordering::Relaxed);
+    CLIENT_CHANGED.signal(());
+}
 
 type P<T> = Peri<'static, T>;
 
@@ -196,13 +210,20 @@ where
     if let Ok(v) = control::Chunk::from_slice(control::VERSION.as_bytes()) {
         let _ = server.set(&server.info.firmware, &v);
     }
+    crate::settings::trainer_values().serve(&server);
     let finder = trainer::Finder::new(address);
 
     join4(
         async {
             loop {
-                let s = crate::behavior::SAVE.receive().await;
-                control::save(flash, s).await;
+                match select(crate::behavior::SAVE.receive(), TRAINER_VALUES_CHANGED.wait()).await {
+                    Either::First(s) => control::save(flash, s).await,
+                    Either::Second(()) => {
+                        if let Err(e) = crate::settings::save_trainer_values(flash).await {
+                            defmt::error!("saving the trainer's values failed: {}", e);
+                        }
+                    }
+                }
             }
         },
         async {

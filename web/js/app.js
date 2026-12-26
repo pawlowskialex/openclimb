@@ -218,7 +218,7 @@ $("return-go").onclick = () => sw.goBack(app, "openclimb");
 const FAULTS = {
   1: ["The Climb cannot read its position", "The position sensor gives values outside its range. If this comes back after clearing, the sensor or its cable needs a look."],
   2: ["The motor stopped because the mast did not move", "Something may be blocking it, or it has reached the end of its travel. Check the mast and the bike, then clear the fault."],
-  3: ["A move took too long", "The Climb stopped before it reached the grade. Check that nothing holds the mast back, then clear the fault."],
+  3: ["The mast could not get to the grade", "A move took too long, or the mast fell behind the road and stopped closing in. Check that nothing holds the mast back, then clear the fault."],
   4: ["The motor controller does not answer", "Unplug the Climb, wait a few seconds, and plug it in again."],
   5: ["The mast moved the wrong way", "The Climb stopped itself. Check that the bike is seated properly, then clear the fault. If it happens again, stop using the Climb and look at the log."],
 };
@@ -243,7 +243,11 @@ function onStatus(s) {
     [mode, text] = ["Follow", s.appConnected ? "Ready. It tilts when your ride starts." : "Ready to follow your riding app."];
   } else {
     const extra = [];
-    if (settings && settings.intensity !== 100) extra.push(`${settings.intensity} % intensity`);
+    if (settings && (settings.intensity !== 100 || settings.descentIntensity !== 100)) {
+      extra.push(settings.intensity === settings.descentIntensity
+        ? `${settings.intensity} % intensity`
+        : `${settings.intensity} % intensity on climbs and ${settings.descentIntensity} % on descents`);
+    }
     if (s.offset) extra.push(`${signed(s.offset)} from the remote`);
     [mode, text] = ["Follow", `Following your app${extra.length ? `, with ${extra.join(" and ")}` : ""}.`];
   }
@@ -383,6 +387,7 @@ $("welcome-go").onclick = () => { $("welcome").hidden = true; selectTab("trainer
 
 const SLIDERS = {
   "set-intensity": { key: "intensity", show: (v) => `${v} %` },
+  "set-descent": { key: "descentIntensity", show: (v) => `${v} %` },
   "set-max": { key: "maxGrade", to: 100, show: (v) => percent(v) },
   "set-min": { key: "minGrade", to: -100, show: (v) => percent(-v) },
   "set-auto": { key: "autoLevelS", show: (v) => (v ? `after ${v} s` : "never") },
@@ -390,13 +395,23 @@ const SLIDERS = {
   "set-speed": { key: "speed", show: (v) => `${v} %` },
   "set-deadband": { key: "deadband", to: 100, show: (v) => percent(v, 2) },
 };
-const DEFAULTS = { intensity: 100, speed: 100, deadband: 50, autoLevelS: 20, ledBrightness: 40, maxGrade: 2000, minGrade: -1000 };
+const DEFAULTS = { intensity: 100, descentIntensity: 100, speed: 100, deadband: 25, autoLevelS: 20, ledBrightness: 100, maxGrade: 2000, minGrade: -1000 };
+
+/** Firmware before 0.7.0 has one intensity for climbs and descents, up to 150 %, and levels a rider who coasts. */
+const oneIntensity = () => !!version && releases.older(version, "0.7.0");
 
 function label(id, v) {
   document.querySelector(`output[for=${id}]`).textContent = SLIDERS[id].show(v);
-  if (id === "set-intensity") $("intensity-text").textContent = `A 10 % climb in the app becomes ${percent(v / 10)} on your bike.`;
+  if (id === "set-intensity") {
+    $("intensity-text").textContent = `A 5 % climb in the app becomes ${percent(v / 20)} on your bike.`
+      + (oneIntensity() ? "" : " Zwift sends half of every climb unless you raise its trainer difficulty; 200 % makes up for that.");
+  }
+  if (id === "set-descent") $("descent-text").textContent = `A 2 % descent in the app becomes ${percent(v / 50)} on your bike. Zwift sends half of a descent on top of its trainer difficulty: 400 % at Zwift’s default, 200 % at full difficulty.`;
 }
 function showSettings() {
+  $("set-descent").closest(".setting").hidden = oneIntensity();
+  $("set-intensity").max = oneIntensity() ? 150 : 300;
+  $("auto-text").textContent = `It tilts again when you pedal. ${oneIntensity() ? "" : "Coasting down a hill does not count as stopping. "}Set to 0 to stay tilted.`;
   for (const [id, s] of Object.entries(SLIDERS)) {
     const v = settings[s.key] / (s.to ?? 1);
     $(id).value = v;
@@ -409,6 +424,7 @@ function showSettings() {
 let wanted = {}, saveTimer = 0;
 function change(part) {
   Object.assign(wanted, part);
+  if (oneIntensity() && "intensity" in wanted) wanted.descentIntensity = wanted.intensity;
   $("save-state").textContent = "Saving…";
   clearTimeout(saveTimer);
   saveTimer = setTimeout(save, 400);

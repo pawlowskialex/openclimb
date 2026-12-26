@@ -373,13 +373,15 @@
         <div class="stack"><h2>How it feels</h2><p class="note" id="save-state" role="status">Changes are saved on the Climb as you make them.</p></div>
         <div class="stack">
           <div class="setting"><label for="set-intensity">Intensity</label><output for="set-intensity"></output>
-            <input type="range" id="set-intensity" min="10" max="150" step="5"><p class="note" id="intensity-text"></p></div>
+            <input type="range" id="set-intensity" min="10" max="300" step="5"><p class="note" id="intensity-text"></p></div>
+          <div class="setting"><label for="set-descent">Intensity on descents</label><output for="set-descent"></output>
+            <input type="range" id="set-descent" min="10" max="500" step="5"><p class="note" id="descent-text"></p></div>
           <div class="setting"><label for="set-max">Steepest climb</label><output for="set-max"></output>
             <input type="range" id="set-max" min="0" max="20" step="0.5"></div>
           <div class="setting"><label for="set-min">Steepest descent</label><output for="set-min"></output>
             <input type="range" id="set-min" min="0" max="15" step="0.5"><p class="note">Your Climb reaches about −10 %.</p></div>
           <div class="setting"><label for="set-auto">Go level when you stop pedalling</label><output for="set-auto"></output>
-            <input type="range" id="set-auto" min="0" max="120" step="5"><p class="note">It tilts again when you pedal. Set to 0 to stay tilted.</p></div>
+            <input type="range" id="set-auto" min="0" max="120" step="5"><p class="note" id="auto-text">It tilts again when you pedal. Coasting down a hill does not count as stopping. Set to 0 to stay tilted.</p></div>
           <div class="setting"><label for="set-led">Remote lights</label><output for="set-led"></output>
             <input type="range" id="set-led" min="0" max="100" step="5"></div>
         </div>
@@ -400,8 +402,8 @@
           <details><summary>Motor</summary><div class="stack">
             <div class="setting"><label for="set-speed">Motor speed</label><output for="set-speed"></output>
               <input type="range" id="set-speed" min="20" max="100" step="5"></div>
-            <div class="setting"><label for="set-deadband">Ignore changes smaller than</label><output for="set-deadband"></output>
-              <input type="range" id="set-deadband" min="0.05" max="2" step="0.05"><p class="note">Lower values follow the road more closely and run the motor more often.</p></div>
+            <div class="setting"><label for="set-deadband">Ignore ripples smaller than</label><output for="set-deadband"></output>
+              <input type="range" id="set-deadband" min="0.05" max="2" step="0.05"><p class="note">A grade that wavers by less than this does not move the mast. Lower values follow the road more closely and run the motor more often.</p></div>
           </div></details>
           <details><summary>Travel calibration</summary><div class="stack">
             <p>Your Climb’s travel is <span id="travel"></span>. Only change it if grades are clearly wrong near the top and bottom.</p>

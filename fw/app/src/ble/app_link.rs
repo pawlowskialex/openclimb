@@ -9,7 +9,7 @@ use trouble_host::prelude::*;
 
 use super::control;
 use super::ftms::{self, Server, op};
-use super::{CP_RESPONSES, Char, Forward, LAST_SIMULATION, NAME, TO_APP, TO_TRAINER, TRAINER_CONNECTED};
+use super::{CP_RESPONSES, Char, Forward, LAST_TARGET, NAME, TO_APP, TO_TRAINER, TRAINER_CONNECTED};
 use crate::behavior;
 #[cfg(feature = "lab")]
 use crate::lab;
@@ -29,6 +29,7 @@ pub async fn serve<'a, C: Controller>(
         match advertise(peripheral, server, &mut confirmed, flash).await {
             Ok(conn) => {
                 defmt::info!("app connected");
+                super::set_client_connected(true);
                 crate::leds::poke();
                 while TO_APP.try_receive().is_ok() {}
                 receiver.abort();
@@ -39,6 +40,8 @@ pub async fn serve<'a, C: Controller>(
                 )
                 .await;
                 behavior::APP_CONNECTED.store(false, Ordering::Relaxed);
+                super::set_client_connected(false);
+                LAST_TARGET.lock(|t| t.set(None));
                 if control::LINK_JOG.swap(false, Ordering::Relaxed) {
                     behavior::send(behavior::Event::Stop);
                 }
@@ -244,34 +247,39 @@ async fn lab_output(server: &Server<'_>, conn: &GattConnection<'_, '_, DefaultPa
 /// Acts on a control point write and returns the indication to send back.
 async fn control_point(data: &[u8]) -> ftms::Value {
     defmt::info!("control point from app: {=[u8]:02x}", data);
+    let Some(&opcode) = data.first() else {
+        return ftms::Value::from_slice(&ftms::response(0, ftms::result::INVALID_PARAMETER)).unwrap_or_default();
+    };
     // Only a connection that uses FTMS counts as a training app; the web page does not.
     behavior::APP_CONNECTED.store(true, Ordering::Relaxed);
     if let Some(grade) = ftms::simulation_grade(data) {
         behavior::send(behavior::Event::AppGrade(grade));
-        if let Ok(sim) = <[u8; 7]>::try_from(&data[..data.len().min(7)]) {
-            LAST_SIMULATION.lock(|s| s.set(Some(sim)));
-        }
+    }
+    if let Some(target) = ftms::target(data) {
+        LAST_TARGET.lock(|t| t.set(Some(target)));
+    } else if matches!(opcode, op::RESET | op::STOP_OR_PAUSE) {
+        LAST_TARGET.lock(|t| t.set(None));
     }
     if !TRAINER_CONNECTED.load(Ordering::Relaxed) {
         return ftms::Value::from_slice(&ftms::local_response(data)).unwrap_or_default();
     }
     while CP_RESPONSES.try_receive().is_ok() {}
     let Ok(forwarded) = ftms::Value::from_slice(data) else {
-        return ftms::Value::from_slice(&ftms::response(data[0], ftms::result::INVALID_PARAMETER)).unwrap_or_default();
+        return ftms::Value::from_slice(&ftms::response(opcode, ftms::result::INVALID_PARAMETER)).unwrap_or_default();
     };
     if TO_TRAINER.try_send(forwarded).is_err() {
-        return ftms::Value::from_slice(&ftms::response(data[0], ftms::result::FAILED)).unwrap_or_default();
+        return ftms::Value::from_slice(&ftms::response(opcode, ftms::result::FAILED)).unwrap_or_default();
     }
     match with_timeout(TRAINER_RESPONSE_TIMEOUT, CP_RESPONSES.receive()).await {
         Ok(r) => r,
         Err(_) => {
-            defmt::warn!("trainer did not answer control point op {=u8:#x}", data[0]);
-            let result = if data[0] == op::SET_INDOOR_BIKE_SIMULATION {
+            defmt::warn!("trainer did not answer control point op {=u8:#x}", opcode);
+            let result = if opcode == op::SET_INDOOR_BIKE_SIMULATION {
                 ftms::result::SUCCESS
             } else {
                 ftms::result::FAILED
             };
-            ftms::Value::from_slice(&ftms::response(data[0], result)).unwrap_or_default()
+            ftms::Value::from_slice(&ftms::response(opcode, result)).unwrap_or_default()
         }
     }
 }

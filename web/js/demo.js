@@ -5,7 +5,7 @@
 // remembers it. Protocols: docs/ble-control.md and
 // docs/bootstrap.md. Its flash holds made-up data, not Wahoo's software.
 
-import { check } from "./releases.js";
+import { check, older } from "./releases.js";
 import { demo, demoSpeed } from "./env.js";
 
 const params = new URLSearchParams(location.search);
@@ -253,13 +253,19 @@ const next = await check().then((r) => r.latest).catch(() => "0.6.0");
 let firmware = params.get("version") ?? next;
 
 const settings = {
-  bytes: [100, 100, 50, 20, 40], max: 2000, min: -1000, wheelbase: 1005, level: 3400, low: 600, high: 3300,
-  encode() { return bytes(2, this.bytes, new Uint8Array(new Int16Array([this.max, this.min, this.wheelbase, this.level, this.low, this.high]).buffer)); },
+  bytes: [100, 100, 25, 20, 100], max: 2000, min: -1000, wheelbase: 1005, level: 3400, low: 600, high: 3300, up: 100, down: 100,
+  // Firmware before 0.7.0 knows the first 18 bytes only.
+  short: () => older(firmware, "0.7.0"),
+  encode() {
+    const all = bytes(2, this.bytes, new Uint8Array(new Int16Array([this.max, this.min, this.wheelbase, this.level, this.low, this.high, this.up, this.down]).buffer));
+    return this.short() ? all.slice(0, 18) : all;
+  },
   decode(b) {
     const v = view(b), w = (i) => v.getInt16(6 + 2 * i, true);
     if (b[1] < 10 || b[1] > 150 || b[2] < 20 || b[3] < 5 || w(0) < 0 || w(0) > 2000 || w(1) > 0 || w(1) < -1500 || w(2) < 600 || w(2) > 1400) return;
     this.bytes = [...b.slice(1, 6)];
     [this.max, this.min, this.wheelbase, this.level, this.low, this.high] = [0, 1, 2, 3, 4, 5].map(w);
+    [this.up, this.down] = b.length >= 22 && !this.short() ? [w(6), w(7)] : [b[1], b[1]];
   },
 };
 
@@ -276,7 +282,7 @@ const ride = {
   tick(dt) {
     if (this.fault) return;
     const clamp = (g) => Math.max(settings.min / 100, Math.min(settings.max / 100, g));
-    if (this.mode === 0) this.target = this.app() === null ? null : clamp((this.app() * settings.bytes[0]) / 100 + this.offset);
+    if (this.mode === 0) this.target = this.app() === null ? null : clamp((this.app() * (this.app() < 0 ? settings.down : settings.up)) / 100 + this.offset);
     if (this.mode === 2) {
       this.sweep += dt * demoSpeed;
       this.target = this.sweep < 5 ? -10.5 : 20.5;

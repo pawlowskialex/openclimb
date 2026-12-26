@@ -71,17 +71,31 @@ message and source location too; that makes the image about 24 KB larger.
 
 ## What the firmware does
 
-- **FTMS proxy.** The Climb connects to an FTMS trainer (the strongest one in
-  range, or the one pinned from the web page) and advertises as an FTMS trainer
-  named `openclimb`. Apps pair with `openclimb`; control point commands go to
-  the trainer, its data comes back, and the grade in "Set Indoor Bike
-  Simulation Parameters" drives the mast.
+- **FTMS proxy.** The Climb advertises as an FTMS trainer named `openclimb`.
+  While an app or the web page is connected to it, and for 30 s after, it is
+  connected to an FTMS trainer (the strongest one in range, or the one pinned
+  from the web page). Control point commands go to the trainer, its data comes
+  back, and the grade in "Set Indoor Bike Simulation Parameters" drives the
+  mast. The trainer's feature and range values are stored in flash, so that an
+  app reads them before the trainer is connected, and the app's last target
+  (power, resistance or simulation parameters) is sent to the trainer when it
+  connects.
 - **Following and holding.** The mast follows the app's grade, scaled by the
-  climb intensity, limited to the steepest climb/descent, plus the remote
-  offset; changes smaller than the smoothing threshold (0.5 %) are ignored.
-  While following it goes level when the rider stops pedalling for 20 s (or the
-  app has gone for 20 s) and returns when pedalling resumes. Hold mode ignores
-  the app.
+  intensity for climbs or the one for descents, limited to the steepest
+  climb/descent, plus the remote offset. The grade is averaged over the time
+  between two of the app's messages, which turns its steps into straight
+  lines and cannot overshoot, and ripples smaller than the setting (0.25 %)
+  are taken out (`app/src/behavior.rs`, `Glide`). The motor task follows the
+  result in runs that last as long as the grade keeps changing
+  (`app/src/motor.rs`, `follow_wanted`): the drive level is what the grade's
+  speed takes, plus a part for the distance behind, plus a part that grows
+  while the mast stays behind, which is how it finds the level a rider's
+  weight needs. What the rider or the remote asks for is a positioning move
+  instead: it starts at a 12 % drive level, which rises while the mast does
+  not advance.
+  While following it goes level when the trainer has reported no pedalling
+  and the app's grade has not changed for 20 s (or the app has gone for 20 s)
+  and returns when the rider pedals again. Hold mode ignores the app.
 - **Remote.** Centre tap: follow ⇄ hold. Centre double tap: level and hold.
   Centre long press (2 s): clear a fault, or allow a firmware change while the
   remote asks for it. Up/down tap: ±1 % (an offset on the
@@ -106,7 +120,9 @@ message and source location too; that makes the image about 24 KB larger.
   or the page), whatever is commanded meanwhile.
   The motor stops at the calibrated ends of travel (mechanical stops about 3.5 % beyond them)
   and latches a fault on a stall (under 10 counts in 0.5 s at 40 % drive or
-  more), on a move longer than 10 s, or on a pot reading outside 150-3950.
+  more), on a positioning move longer than 10 s, on a following run that has been
+  more than 40 counts behind its grade for 3 s without advancing 30, or on a
+  pot reading outside 150-3950.
 - **Control service and updates.** Live status, commands and firmware upload
   over Bluetooth, used by the web page in `../web` and `../tools/openclimb`.
   The connection needs no pairing, so an upload and the return to Wahoo's

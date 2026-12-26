@@ -72,6 +72,8 @@ pub struct FtmsService {
 pub mod op {
     pub const REQUEST_CONTROL: u8 = 0x00;
     pub const RESET: u8 = 0x01;
+    pub const SET_TARGET_SPEED: u8 = 0x02;
+    pub const SET_TARGET_POWER: u8 = 0x05;
     pub const START_OR_RESUME: u8 = 0x07;
     pub const STOP_OR_PAUSE: u8 = 0x08;
     pub const SET_INDOOR_BIKE_SIMULATION: u8 = 0x11;
@@ -94,6 +96,20 @@ pub fn simulation_grade(cp: &[u8]) -> Option<i16> {
     }
 }
 
+/// The longest control point write that sets a target: the simulation
+/// parameters.
+pub const TARGET_MAX: usize = 7;
+pub type Target = Vec<u8, TARGET_MAX>;
+
+/// A control point write that sets what the trainer aims for: target speed,
+/// inclination, resistance or power, or the simulation parameters.
+pub fn target(cp: &[u8]) -> Option<Target> {
+    match *cp.first()? {
+        op::SET_TARGET_SPEED..=op::SET_TARGET_POWER | op::SET_INDOOR_BIKE_SIMULATION => Target::from_slice(cp).ok(),
+        _ => None,
+    }
+}
+
 pub fn response(request_op: u8, result: u8) -> [u8; 3] {
     [op::RESPONSE, request_op, result]
 }
@@ -107,6 +123,8 @@ pub fn local_response(cp: &[u8]) -> [u8; 3] {
         op::REQUEST_CONTROL | op::RESET | op::START_OR_RESUME | op::STOP_OR_PAUSE => result::SUCCESS,
         op::SET_INDOOR_BIKE_SIMULATION if cp.len() >= 7 => result::SUCCESS,
         op::SET_INDOOR_BIKE_SIMULATION => result::INVALID_PARAMETER,
+        // Kept and sent to the trainer once it is connected.
+        op::SET_TARGET_SPEED..=op::SET_TARGET_POWER => result::SUCCESS,
         _ => result::NOT_SUPPORTED,
     };
     response(opcode, result)

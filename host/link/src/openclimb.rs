@@ -66,6 +66,15 @@ impl<C: Conn> Openclimb<C> {
 
     /// Writes the settings and reads them back; out-of-range values are not stored.
     pub async fn set_settings<H: Host>(&self, h: &H, s: &Settings) -> Result<Settings> {
+        // Firmware up to 0.6.0 has one intensity, in a single byte.
+        let one_intensity = self.conn.read(uuid(ok::SETTINGS)).await?.len() < ok::SETTINGS_LEN;
+        if one_intensity && (s.descent_intensity != s.intensity || s.intensity > ok::INTENSITY_SHORT_MAX) {
+            return Err(
+                "this Climb's firmware has one intensity for climbs and descents, up to 150 %; \
+                        update openclimb to set them apart or higher"
+                    .into(),
+            );
+        }
         self.conn.write(uuid(ok::SETTINGS), &s.encode(), true).await?;
         h.sleep(400).await;
         let back = self.settings().await?;

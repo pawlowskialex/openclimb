@@ -800,8 +800,9 @@ fn status_js(s: &Status) -> JsValue {
     ])
 }
 
-const SETTING_FIELDS: [&str; 11] = [
+const SETTING_FIELDS: [&str; 12] = [
     "intensity",
+    "descentIntensity",
     "speed",
     "deadband",
     "autoLevelS",
@@ -815,8 +816,9 @@ const SETTING_FIELDS: [&str; 11] = [
 ];
 
 fn settings_js(s: &Settings) -> JsValue {
-    let v: [f64; 11] = [
+    let v: [f64; 12] = [
         s.intensity as f64,
+        s.descent_intensity as f64,
         s.speed as f64,
         s.deadband as f64,
         s.auto_level_s as f64,
@@ -841,7 +843,8 @@ fn settings_from_js(o: &JsValue) -> Result<Settings> {
             .ok_or_else(|| Error(format!("setting {k} missing")))
     };
     Ok(Settings {
-        intensity: get("intensity")? as u8,
+        intensity: get("intensity")? as u16,
+        descent_intensity: get("descentIntensity")? as u16,
         speed: get("speed")? as u8,
         deadband: get("deadband")? as u8,
         auto_level_s: get("autoLevelS")? as u8,

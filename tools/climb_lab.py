@@ -6,7 +6,13 @@ The Climb has to run a firmware built with the tuning aids, which released
 images do not have: in fw/, cargo run --release -p openclimb --features lab
 
 Each experiment records the firmware's 100 Hz trace to experiments/<name>.csv
-and prints a summary. Run without arguments for the list. Experiments that
+and prints a summary. Run without arguments for the list.
+
+lowspeed, creep, load and follow take label=<name> and are meant to be run twice, with
+nobody on the bike (label=empty) and with the rider sitting on it without
+pedalling (label=rider); `report empty rider` then compares the two without a
+Climb. They keep the mast between -3 % and +8 %, stop at the first fault and
+leave it latched. Experiments that
 measure sound record from the input device named "External Microphone" (a
 microphone fixed to the Climb) and keep the clips in experiments/audio/.
 """
@@ -21,11 +27,16 @@ from bleak import BleakClient, BleakScanner
 
 BASE = "-5d3c-4a8e-9b1f-2c7e4d6a8b90"
 STATUS, COMMAND = (f"6f6b000{i}{BASE}" for i in (2, 3))
+FTMS_CONTROL_POINT = "00002ad9-0000-1000-8000-00805f9b34fb"
 FIRMWARE_REV = "00002a26-0000-1000-8000-00805f9b34fb"
 PARAMS = ["stop_mode", "idle_off_ms", "reverse_pause_ms", "fault_clear_ms", "jog_duty", "trace", "duty_min",
           "duty_per_count", "deadband", "restart", "ramp_up", "ramp_down", "duty_scale", "stall_window_ms",
-          "start_delay_ms", "adc_oversample", "poll_reg", "poll_count", "spi_speed", "invert_direction"]
-DEFAULTS = dict(zip(PARAMS, [0, 3000, 200, 20, 60, 0, 25, 25, 3, 8, 20, 50, 100, 500, 0, 4, 0x2A, 1, 0, 0]))
+          "start_delay_ms", "adc_oversample", "poll_reg", "poll_count", "spi_speed", "invert_direction", "boost_step",
+          "jog_duty_fine", "creep_kp", "creep_ki", "creep_max_duty", "creep_start_duty", "follow_kp", "follow_ki"]
+DEFAULTS = dict(zip(PARAMS, [0, 3000, 200, 20, 60, 0, 12, 25, 3, 8, 20, 50, 100, 500, 0, 4, 0x2A, 1, 0, 0, 30,
+                             0, 50, 200, 20, 60, 100, 200]))
+# The speed output's resolution in a firmware built with the tuning aids.
+PWM_TOP = 656
 # The firmware's register values, and Wahoo's, which the variants below start from.
 DEFAULT_REGS = [0x9051, 0x0010, 0x03FF, 0x8800, 0x0043, 0x3007, 0x04B0, 0x03B6, 0x012C, 0x0258, 0xF064, 0x05DC]
 STOCK_REGS = [0x9151, 0x0010, 0x03FF, 0x0800, 0x0043, 0x3007, 0x04B0, 0x03B6, 0x012C, 0x0258, 0xF064, 0x05DC]
@@ -97,10 +108,12 @@ class Audio:
 
 
 class Sample:
-    __slots__ = ("t", "pot", "duty", "drive", "enabled", "braking", "fault", "drv", "spread", "reg", "ones", "odd")
+    __slots__ = ("t", "pot", "duty", "drive", "enabled", "braking", "fault", "drv", "spread", "reg", "ones", "odd", "level")
 
-    def __init__(self, t, pot, duty, flags, reg, spread, counts):
+    def __init__(self, t, pot, duty, flags, reg, spread, counts, polling):
         self.t, self.pot, self.duty, self.spread = t, pot, duty / 2, spread
+        # Without a register to report, the firmware sends the PWM compare value: the exact drive level.
+        self.level = duty / 2 if polling else reg * 100 / PWM_TOP
         self.reg, self.drv, self.ones, self.odd = reg, reg & 0xFF, counts & 15, counts >> 4
         self.drive, self.enabled, self.braking, self.fault = flags & 3, bool(flags & 4), bool(flags & 8), bool(flags & 16)
 
@@ -114,6 +127,8 @@ class Lab:
         self.captures: asyncio.Queue = asyncio.Queue()
         self._last_tick = None
         self._wraps = 0
+        self.polling = False
+        self.fine_jog = False
 
     @classmethod
     async def open(cls) -> "Lab":
@@ -143,7 +158,7 @@ class Lab:
                 if self._last_tick is not None and tick < self._last_tick - 30000:
                     self._wraps += 1
                 self._last_tick = tick
-                self.samples.append(Sample((tick + 65536 * self._wraps) * 0.01, pot, duty, flags, reg, spread, counts))
+                self.samples.append(Sample((tick + 65536 * self._wraps) * 0.01, pot, duty, flags, reg, spread, counts, self.polling))
         elif d[0] == 0xA1:
             self.replies.put_nowait((d[1], struct.unpack("<H", d[2:4])[0]))
         elif d[0] == 0xA2:
@@ -182,7 +197,19 @@ class Lab:
     async def clear_fault(self) -> None:
         await self.cmd(b"\x03")
 
+    async def level(self, percent: float) -> None:
+        """The drive level of jogs, in steps of 0.01 %."""
+        if not self.fine_jog:
+            await self.set("jog_duty", 0)
+            self.fine_jog = True
+        await self.set("jog_duty_fine", round(percent * 100))
+
+    async def creep(self, counts_per_second: float, seconds: float) -> None:
+        """Follow a reference moving at this rate (negative: down); the firmware ends it after 9 s or 500 counts at most."""
+        await self.cmd(b"\x45" + struct.pack("<hB", round(counts_per_second * 10), round(seconds * 10)))
+
     async def trace(self, on: bool, faults: bool = False) -> None:
+        self.polling = faults
         await self.set("trace", (1 if on else 0) | (2 if faults else 0))
         if on:
             await asyncio.sleep(0.3)
@@ -219,10 +246,10 @@ def save(name: str, samples: list[Sample]) -> None:
     OUT.mkdir(exist_ok=True)
     with open(OUT / f"{name}.csv", "w", newline="") as f:
         w = csv.writer(f)
-        w.writerow(["t", "pot", "duty", "drive", "enabled", "braking", "fault", "reg_value", "spread", "reads_ones", "reads_odd"])
+        w.writerow(["t", "pot", "duty", "drive", "enabled", "braking", "fault", "reg_value", "spread", "reads_ones", "reads_odd", "level"])
         for s in samples:
             w.writerow([f"{s.t:.2f}", s.pot, s.duty, s.drive, int(s.enabled), int(s.braking), int(s.fault), f"{s.reg:04x}", s.spread,
-                        s.ones, s.odd])
+                        s.ones, s.odd, f"{s.level:.2f}"])
 
 
 def gaps(samples: list[Sample]) -> int:
@@ -894,14 +921,433 @@ async def exp_steps(lab: Lab, args) -> None:
     print("end:", lab.status_fields())
 
 
+# ---- low speeds, creep and load -------------------------------------------------------------------------------------
+# These three are run twice, with label=empty and label=rider: once with nobody on the bike and once with the
+# rider sitting on it without pedalling. `report empty rider` then compares the two.
+
+import json
+
+WINDOW = (-3.0, 8.0)   # grades the mast stays within, percent
+
+
+def options(args, **defaults):
+    """name=value arguments as a dict over the defaults; the rest as a list."""
+    opts, rest = dict(defaults), []
+    for a in args:
+        k, _, v = a.partition("=")
+        if _ and k in opts:
+            opts[k] = type(defaults[k])(v)
+        else:
+            rest.append(a)
+    return opts, rest
+
+
+def slope(samples) -> float:
+    """Counts per second: the least-squares slope of the pot over the samples."""
+    n = len(samples)
+    if n < 5:
+        return 0.0
+    mt, mp = mean(s.t for s in samples), mean(s.pot for s in samples)
+    den = sum((s.t - mt) ** 2 for s in samples)
+    return sum((s.t - mt) * (s.pot - mp) for s in samples) / den if den else 0.0
+
+
+def speed_ripple(samples, window: int = 10) -> float:
+    """RMS deviation of the speed over `window` ticks from its mean, counts per second."""
+    v = [(b.pot - a.pot) / (b.t - a.t) for a, b in zip(samples[::window // 2], samples[window::window // 2]) if b.t > a.t]
+    if len(v) < 3:
+        return 0.0
+    m = mean(v)
+    return mean((x - m) ** 2 for x in v) ** 0.5
+
+
+def longest_pause(samples) -> float:
+    """The longest time the pot went without advancing by a count, seconds."""
+    if not samples:
+        return 0.0
+    sign = 1 if samples[-1].pot >= samples[0].pot else -1
+    best, since, far = 0.0, samples[0].t, samples[0].pot * sign
+    for s in samples:
+        if s.pot * sign >= far + 1:
+            far, since = s.pot * sign, s.t
+        best = max(best, s.t - since)
+    return best
+
+
+def stop_on_fault(lab: Lab, name: str) -> None:
+    f = lab.status_fields()
+    if f["fault"]:
+        save(name, lab.samples[:])
+        sys.exit(f"FAULT code {f['fault']} at pot {f['pot']}, driver bits {f['drv']:#04x}. It is left latched and the trace is in"
+                 f" experiments/{name}.csv. Check the mast before clearing it.")
+
+
+async def go(lab: Lab, percent: float) -> None:
+    await lab.grade(percent)
+    await wait_stopped(lab, quiet=0.5)
+
+
+async def make_room(lab: Lab, to_pot, direction: int, counts: float) -> None:
+    """Moves to the far end of the window if a move of `counts` in `direction` would leave it."""
+    pot = lab.samples[-1].pot if lab.samples else lab.status_fields()["pot"]
+    low, high = to_pot(WINDOW[0]), to_pot(WINDOW[1])
+    if direction == UP and pot + counts > high:
+        await go(lab, WINDOW[0] + 0.5)
+    elif direction == DOWN and pot - counts < low:
+        await go(lab, WINDOW[1] - 0.5)
+
+
+def write_summary(name: str, summary: dict) -> None:
+    OUT.mkdir(exist_ok=True)
+    (OUT / f"{name}.json").write_text(json.dumps(summary, indent=1))
+    print(f"saved experiments/{name}.csv and .json")
+
+
+DIRECTIONS = ((UP, "up"), (DOWN, "down"))
+
+
+async def exp_lowspeed(lab: Lab, args) -> None:
+    """Which drive levels start the mast and which keep it moving, 4 to 14 %: lowspeed label=<name> [kick=<% that surely moves it>]."""
+    opts, _ = options(args, label="run", kick=14.0)
+    name = f"lowspeed-{opts['label']}"
+    to_pot = await grade_to_pot(lab)
+    await lab.trace(True)
+    await go(lab, 2.5)
+    rest = {"up": {}, "down": {}}
+    levels = [4 + 0.5 * i for i in range(21)]
+    print("from rest, 2 s at each level          up: speed  ripple  starts after      down: speed  ripple  starts after")
+    for level in levels:
+        await lab.level(level)
+        row = []
+        for direction, key in DIRECTIONS:
+            await make_room(lab, to_pot, direction, 250)
+            mark = len(lab.samples)
+            await jog_for(lab, direction, 2.0)
+            await asyncio.sleep(0.5)
+            stop_on_fault(lab, name)
+            part = lab.samples[mark:]
+            seg = max(segments(part), key=len, default=[])
+            moved = abs(seg[-1].pot - seg[0].pot) if seg else 0
+            steady = seg[len(seg) // 2:]
+            r = dict(moved=moved, speed=abs(slope(steady)) if moved >= 4 else 0.0, ripple=speed_ripple(steady) if moved >= 4 else 0.0,
+                     onset=onset(seg, 0, counts=3) if moved >= 4 else None)
+            rest[key][f"{level:.1f}"] = r
+            row.append(f"{r['speed']:9.1f} {r['ripple']:7.1f} {'' if r['onset'] is None else format(r['onset'], '.2f') + ' s':>13s}")
+        print(f"  {level:5.1f} %                    {row[0]}        {row[1]}")
+
+    # While moving: get going at a level that surely moves it, then step the level down.
+    plans = [[opts["kick"], 12, 10, 9, 8, 7], [max(opts["kick"] - 4, 10), 7, 6.5, 6, 5.5, 5, 4.5]]
+    moving = {"up": {}, "down": {}}
+    for direction, key in DIRECTIONS:
+        for plan in plans:
+            await make_room(lab, to_pot, direction, 450)
+            await lab.level(plan[0])
+            mark = len(lab.samples)
+            await lab.jog(direction)
+            await asyncio.sleep(0.8 if plan is plans[1] else 1.2)
+            for level in plan[1:]:
+                await lab.level(level)
+                await asyncio.sleep(1.0)
+            await lab.stop()
+            await asyncio.sleep(0.5)
+            stop_on_fault(lab, name)
+            seg = max(segments(lab.samples[mark:]), key=len, default=[])
+            for level in plan[1:] if plan is plans[1] else plan:
+                at = [x for x in seg if abs(x.level - level) <= 0.12]
+                at = at[30:]
+                moved = abs(at[-1].pot - at[0].pot) if at else 0
+                moving[key][f"{level:.1f}"] = dict(speed=abs(slope(at)) if moved >= 3 else 0.0, ripple=speed_ripple(at) if moved >= 3 else 0.0)
+    print("while moving, about 1 s at each level   up: speed  ripple      down: speed  ripple")
+    for level in sorted({float(k) for d in moving.values() for k in d}, reverse=True):
+        cells = [moving[key].get(f"{level:.1f}", dict(speed=0, ripple=0)) for _, key in DIRECTIONS]
+        print(f"  {level:5.1f} %                       {cells[0]['speed']:9.1f} {cells[0]['ripple']:7.1f}          {cells[1]['speed']:9.1f} {cells[1]['ripple']:7.1f}")
+    summary = dict(kind="lowspeed", label=opts["label"], firmware=lab.version, from_rest=rest, while_moving=moving)
+    for _, key in DIRECTIONS:
+        starts = [float(k) for k, r in rest[key].items() if r["moved"] >= 4]
+        keeps = [float(k) for k, r in moving[key].items() if r["speed"] > 0]
+        summary[f"starts_{key}"] = min(starts, default=None)
+        summary[f"keeps_{key}"] = min(keeps, default=None)
+        print(f"{key}: the lowest level that starts the mast is {summary[f'starts_{key}']} %, the lowest that keeps it moving is {summary[f'keeps_{key}']} %")
+    await go(lab, 0)
+    save(name, lab.samples[:])
+    write_summary(name, summary)
+
+
+async def creep_run(lab: Lab, to_pot, name: str, rate: float, direction: int, seconds: float) -> dict:
+    """One creep at `rate` counts per second, measured from 1.5 s after its start."""
+    await make_room(lab, to_pot, direction, rate * seconds + 60)
+    await asyncio.sleep(0.3)
+    mark = len(lab.samples)
+    await lab.creep(rate if direction == UP else -rate, seconds)
+    await asyncio.sleep(seconds + 0.6)
+    stop_on_fault(lab, name)
+    seg = max(segments(lab.samples[mark:]), key=len, default=[])
+    if len(seg) < 200:
+        return dict(rate=rate, ran=len(seg) / 100, speed=0.0, ripple=0.0, rms=0.0, worst=0.0, pause=0.0, level=0.0, level_sd=0.0, top=0.0)
+    sign = 1 if direction == UP else -1
+    t0, p0 = seg[0].t, seg[0].pot
+    body = seg[150:]
+    errors = [rate * (x.t - t0) - (x.pot - p0) * sign for x in body]
+    levels = [x.level for x in body]
+    return dict(rate=rate, ran=len(seg) / 100, speed=abs(slope(body)), ripple=speed_ripple(body, 20), rms=mean(e * e for e in errors) ** 0.5,
+                worst=max(abs(e) for e in errors), pause=longest_pause(body), level=mean(levels), level_sd=stdev(levels), top=max(x.level for x in seg))
+
+
+CREEP_HEAD = "  rate  dir    speed  ripple   behind: rms  worst   longest pause   drive level: mean   sd   top"
+
+
+def creep_line(r: dict, key: str) -> str:
+    return (f"  {r['rate']:4.0f}  {key:4s} {r['speed']:7.1f} {r['ripple']:7.1f} {r['rms']:13.1f} {r['worst']:6.1f} {r['pause']:13.2f} s"
+            f" {r['level']:19.2f} {r['level_sd']:4.2f} {r['top']:5.1f}")
+
+
+async def exp_creep(lab: Lab, args) -> None:
+    """The mast following a slowly moving reference, 5 to 70 counts per second: creep label=<name> [sweep] [creep_kp= creep_ki= creep_start_duty= creep_max_duty=]."""
+    opts, rest = options(args, label="run", creep_kp=DEFAULTS["creep_kp"], creep_ki=DEFAULTS["creep_ki"],
+                         creep_start_duty=DEFAULTS["creep_start_duty"], creep_max_duty=DEFAULTS["creep_max_duty"])
+    name = f"creep-{opts['label']}"
+    to_pot = await grade_to_pot(lab)
+    await lab.trace(True)
+    await go(lab, 2.5)
+    for k in ("creep_kp", "creep_ki", "creep_start_duty", "creep_max_duty"):
+        await lab.set(k, opts[k])
+    print("rates and speeds in counts per second (92 counts are 1 % of grade), distances in counts, drive levels in %;")
+    print("a ripple of about 4 and a distance behind of about 0.7 are the position sensor's noise")
+    print(CREEP_HEAD)
+    runs = {"up": [], "down": []}
+    for rate in (5, 10, 20, 40, 70):
+        for direction, key in DIRECTIONS:
+            r = await creep_run(lab, to_pot, name, rate, direction, 7.0 if rate < 70 else 6.0)
+            runs[key].append(r)
+            print(creep_line(r, key))
+    summary = dict(kind="creep", label=opts["label"], firmware=lab.version, gains={k: opts[k] for k in opts if k != "label"}, runs=runs)
+    if "sweep" in rest:
+        print("gains, at 10 and 20 counts per second upwards")
+        summary["sweep"] = []
+        for kp in (25, 50, 100):
+            for ki in (100, 200, 400):
+                await lab.set("creep_kp", kp)
+                await lab.set("creep_ki", ki)
+                for rate in (10, 20):
+                    r = await creep_run(lab, to_pot, name, rate, UP, 6.0)
+                    summary["sweep"].append(dict(kp=kp, ki=ki, **r))
+                    print(f"  kp {kp:3d} ki {ki:3d}" + creep_line(r, "up"))
+    await go(lab, 0)
+    save(name, lab.samples[:])
+    write_summary(name, summary)
+
+
+# Counts per second at each drive level on the development unit with nothing on the mast; only used to size the jogs.
+EXPECTED_SPEED = {8: 30, 10: 45, 12: 62, 15: 88, 20: 127, 25: 160, 30: 207, 40: 286, 50: 364, 60: 440, 80: 597, 100: 745}
+SMALL_MOVES = [0.2] * 12 + [0.5] * 6 + [1.0] * 4 + [3.0] * 2
+
+
+async def exp_load(lab: Lab, args) -> None:
+    """Speed at each drive level, and how small positioning moves go: load label=<name>."""
+    opts, _ = options(args, label="run")
+    name = f"load-{opts['label']}"
+    to_pot = await grade_to_pot(lab)
+    await lab.trace(True)
+    await go(lab, 2.5)
+    speeds = {"up": {}, "down": {}}
+    print("drive level    up: speed  ripple     down: speed  ripple     (counts per second)")
+    for level, expected in EXPECTED_SPEED.items():
+        await lab.level(level)
+        seconds = min(1.5, 350 / expected + 0.3)
+        row = []
+        for direction, key in DIRECTIONS:
+            await make_room(lab, to_pot, direction, expected * seconds * 1.3 + 40)
+            mark = len(lab.samples)
+            await jog_for(lab, direction, seconds)
+            await asyncio.sleep(0.6)
+            stop_on_fault(lab, name)
+            seg = max(segments(lab.samples[mark:]), key=len, default=[])
+            top = [x for x in seg if abs(x.level - level) <= 0.12][8:]
+            r = dict(speed=abs(slope(top)), ripple=speed_ripple(top), coast=abs(lab.samples[-1].pot - seg[-1].pot) if seg else 0)
+            speeds[key][str(level)] = r
+            row.append(f"{r['speed']:9.1f} {r['ripple']:7.1f}")
+        print(f"  {level:5.0f} %     {row[0]}        {row[1]}")
+
+    await go(lab, 2.5)
+    for k in ("jog_duty", "jog_duty_fine"):
+        await lab.set(k, DEFAULTS[k])
+    lab.fine_jog = False
+    grade, moves = 2.5, []
+    print("small moves      size  dir   time   top level  starts after  lands off by   (the level asked for is 12 % plus 0.25 % per count)")
+    for i, size in enumerate(SMALL_MOVES):
+        # up, up, down, down: every second move continues in the same direction, the others reverse.
+        direction = UP if i % 4 < 2 else DOWN
+        grade += size if direction == UP else -size
+        mark = len(lab.samples)
+        await lab.grade(grade)
+        await wait_stopped(lab, quiet=0.6)
+        stop_on_fault(lab, name)
+        part = lab.samples[mark:]
+        seg = max(segments(part), key=len, default=[])
+        target = to_pot(grade)
+        if not seg:
+            continue
+        asked = DEFAULTS["duty_min"] + abs(target - seg[0].pot) * DEFAULTS["duty_per_count"] / 100
+        m = dict(size=size, dir="up" if direction == UP else "down", time=len(seg) / 100, top=max(x.level for x in seg), asked=asked,
+                 onset=onset(seg, 0, counts=3), error=mean(x.pot for x in part[-30:]) - target, stretches=len(segments(part)))
+        moves.append(m)
+        print(f"               {size:5.1f} %  {m['dir']:4s} {m['time']:5.2f} s {m['top']:8.1f} % {'' if m['onset'] is None else format(m['onset'], '.2f') + ' s':>12s} {m['error']:+10.1f}"
+              + ("   boosted" if m["top"] > asked + 1.5 else ""))
+    boosted = sum(1 for m in moves if m["top"] > m["asked"] + 1.5)
+    print(f"{boosted} of {len(moves)} small moves needed more than the level they asked for")
+    await go(lab, 0)
+    save(name, lab.samples[:])
+    write_summary(name, dict(kind="load", label=opts["label"], firmware=lab.version, speeds=speeds, moves=moves))
+
+
+def follow_profile() -> list[tuple[str, list[float]]]:
+    """(label, grade for each second) of a ride with slow and fast slopes, ripple, steps and a rolling road."""
+    import math
+    import random
+    rng = random.Random(1)
+    segs, g = [], 0.0
+
+    def ramp(label: str, secs: int, rate: float) -> None:
+        nonlocal g
+        pts = []
+        for _ in range(secs):
+            g += rate
+            pts.append(g)
+        segs.append((label, pts + [g] * 3))
+
+    ramp("slope +0.05 %/s", 30, 0.05)
+    ramp("slope +0.15 %/s", 20, 0.15)
+    ramp("slope +0.3 %/s", 15, 0.3)
+    segs.append(("ripple +-0.15 %", [g + rng.uniform(-0.15, 0.15) for _ in range(20)]))
+    ramp("slope -0.3 %/s", 25, -0.3)
+    ramp("slope -0.8 %/s", 8, -0.8)
+    ramp("slope +2 %/s", 6, 2.0)
+    ramp("slope -1.5 %/s", 8, -1.5)
+    for to in (5, -2, 8, 0):
+        g = float(to)
+        segs.append((f"step to {to:+d} %", [g] * 6))
+    segs.append(("rolling road", [3 + 2.5 * math.sin(t / 5) + 0.6 * math.sin(t / 1.3) for t in range(40)]))
+    segs.append(("back to 0 %", [0.0] * 8))
+    return segs
+
+
+async def exp_follow(lab: Lab, args) -> None:
+    """The mast following a ride sent as a riding app would send it, over FTMS: follow label=<name>."""
+    opts, _ = options(args, label="run")
+    name = f"follow-{opts['label']}"
+    c = lab.c
+    original = bytes(await c.read_gatt_char(SETTINGS))
+    wheelbase, level, pot_min, pot_max = struct.unpack("<HHHH", original[10:18])
+    to_grade = lambda pot: ((238.4 + (pot - pot_min) * 296.8 / (pot_max - pot_min)) * 0.996 - level / 10) * 100 / wheelbase
+    await lab.trace(True)
+    await go(lab, 0)
+    # Nobody pedals during the run, and the mast must not go level meanwhile. The intensities are set to
+    # 100 % so that the mast goes where the ride says.
+    changed = bytearray(original)
+    changed[4] = 0
+    changed[1] = 100
+    changed[18:22] = struct.pack("<HH", 100, 100)
+    summary = dict(kind="follow", label=opts["label"], firmware=lab.version, segments=[])
+    sim = lambda g: struct.pack("<BhhBB", 0x11, 0, round(g * 100), 40, 51)
+    try:
+        await c.write_gatt_char(SETTINGS, bytes(changed), response=True)
+        await c.start_notify(FTMS_CONTROL_POINT, lambda *_: None)
+        await c.write_gatt_char(FTMS_CONTROL_POINT, b"\x00", response=True)
+        await lab.cmd(b"\x05\x00")
+        await c.write_gatt_char(FTMS_CONTROL_POINT, sim(0), response=True)
+        await asyncio.sleep(2)
+        print("segment                 s  starts  on %  top level  mean / max off the app's grade  longest pause while driving")
+        for label, grades in follow_profile():
+            mark, sent = len(lab.samples), []
+            for g in grades:
+                g = min(max(g, WINDOW[0]), WINDOW[1])
+                sent.append((len(lab.samples), g))
+                started = time.monotonic()
+                await c.write_gatt_char(FTMS_CONTROL_POINT, sim(g), response=True)
+                await asyncio.sleep(max(0.0, 1.0 - (time.monotonic() - started)))
+                stop_on_fault(lab, name)
+            part = lab.samples[mark:]
+            runs = segments(part)
+            off, at = [], 0
+            for i, x in enumerate(part, start=mark):
+                while at + 1 < len(sent) and sent[at + 1][0] <= i:
+                    at += 1
+                off.append(abs(to_grade(x.pot) - sent[at][1]))
+            seg = dict(label=label, seconds=len(grades), starts=len(runs), on=100 * sum(1 for x in part if x.drive) / max(len(part), 1),
+                       top=max((x.level for x in part), default=0.0), off_mean=mean(off), off_max=max(off, default=0.0),
+                       pause=max((longest_pause(r) for r in runs), default=0.0), longest=max((len(r) for r in runs), default=0) / 100)
+            summary["segments"].append(seg)
+            print(f"{label:20s} {seg['seconds']:4d} {seg['starts']:7d} {seg['on']:5.0f} {seg['top']:9.1f} % {seg['off_mean']:9.2f} / {seg['off_max']:4.2f} %"
+                  f" {seg['pause']:22.2f} s")
+        await asyncio.sleep(1)
+        runs = segments(lab.samples)
+        print(f"whole ride: {len(runs)} driven stretches, the longest {max((len(r) for r in runs), default=0) / 100:.0f} s")
+    finally:
+        await lab.cmd(b"\x06")
+        await c.write_gatt_char(SETTINGS, original, response=True)
+        print("settings restored" if bytes(await c.read_gatt_char(SETTINGS)) == original else "SETTINGS NOT RESTORED")
+    await wait_stopped(lab, quiet=0.6)
+    save(name, lab.samples[:])
+    write_summary(name, summary)
+
+
+def report(labels: list[str]) -> None:
+    """Compares the saved results of two or more labels, without a Climb."""
+    if not labels:
+        sys.exit("report needs the labels to compare, for example: report empty rider")
+    def load(kind: str, label: str):
+        path = OUT / f"{kind}-{label}.json"
+        return json.loads(path.read_text()) if path.exists() else None
+
+    cell = lambda v, f="{:.0f}": "    -" if v is None else f.format(v).rjust(5)
+    data = {label: load("load", label) for label in labels}
+    if all(data.values()):
+        print("speed in counts per second by drive level:  " + "   ".join(f"{label} up / down" for label in labels))
+        for level in map(str, EXPECTED_SPEED):
+            print(f"  {level:>4s} %                                    " + "   ".join(
+                f"{cell(d['speeds']['up'][level]['speed'])} / {cell(d['speeds']['down'][level]['speed'])}".ljust(len(label) + 10)
+                for label, d in data.items()))
+        for label, d in data.items():
+            for size in sorted({m["size"] for m in d["moves"]}):
+                for way in ("up", "down"):
+                    ms = [m for m in d["moves"] if m["size"] == size and m["dir"] == way]
+                    if ms:
+                        print(f"  {label}: {size} % moves {way}: {mean(m['time'] for m in ms):.2f} s, top level {mean(m['top'] for m in ms):.1f} %,"
+                              f" {sum(1 for m in ms if m['top'] > m['asked'] + 1.5)} of {len(ms)} boosted,"
+                              f" off by {mean(abs(m['error']) for m in ms):.1f} counts")
+    data = {label: load("lowspeed", label) for label in labels}
+    if all(data.values()):
+        for label, d in data.items():
+            print(f"  {label}: starts at {d['starts_up']} % up and {d['starts_down']} % down; keeps moving down to {d['keeps_up']} % up and"
+                  f" {d['keeps_down']} % down")
+    data = {label: load("follow", label) for label in labels}
+    if all(data.values()):
+        print("following: starts, share of time driving, top level, mean distance from the app's grade, longest pause")
+        for i, first in enumerate(next(iter(data.values()))["segments"]):
+            print(f"  {first['label']:20s} " + "   ".join(
+                f"{label}: {d['segments'][i]['starts']:3d} {d['segments'][i]['on']:4.0f} % {d['segments'][i]['top']:5.1f} %"
+                f" {d['segments'][i]['off_mean']:.2f} % {d['segments'][i]['pause']:.2f} s" for label, d in data.items()))
+    data = {label: load("creep", label) for label in labels}
+    if all(data.values()):
+        print("creep: speed, ripple, rms behind, longest pause")
+        for label, d in data.items():
+            for way in ("up", "down"):
+                for r in d["runs"][way]:
+                    print(f"  {label} {way:4s} at {r['rate']:3.0f}: {r['speed']:5.1f}  {r['ripple']:5.1f}  {r['rms']:5.1f}  {r['pause']:.2f} s  at {r['level']:.1f} %")
+
+
 EXPERIMENTS = {k[4:]: v for k, v in list(globals().items()) if k.startswith("exp_")}
 
 
 async def main(argv: list[str]) -> None:
+    if argv and argv[0] == "report":
+        report(argv[1:])
+        return
     if not argv or argv[0] not in EXPERIMENTS:
         print(__doc__)
         for name, f in EXPERIMENTS.items():
             print(f"  {name:12s} {f.__doc__}")
+        print(f"  {'report':12s} {report.__doc__}")
         return
     lab = await Lab.open()
     print("firmware", lab.version)

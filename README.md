@@ -35,8 +35,8 @@ the mast.
   the strongest one in range.
 - **Follow or hold.** Follow the app's grade, or hold a grade you set. A tap on
   the remote switches between the two.
-- **Yours to tune.** Intensity, steepest climb and descent, how small a change
-  moves the mast, motor speed, and the brightness of the remote's lights.
+- **Yours to tune.** Intensity, steepest climb and descent, how small a ripple
+  in the grade is ignored, motor speed, and the brightness of the remote's lights.
 - **Matched to your bike.** Set the wheelbase and where level is, so 0 % is
   level and the grades are right.
 - **Goes level when you stop.** After 20 seconds without pedalling the Climb

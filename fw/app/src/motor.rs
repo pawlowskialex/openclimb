@@ -18,8 +18,10 @@ use crate::lab;
 use crate::settings;
 
 /// PWM0 counts at 4 MHz, so this top value gives 24.4 kHz on CLKIN, as Wahoo's
-/// firmware does. The DRV8308 accepts 16 to 50 kHz.
-pub const PWM_TOP: u16 = 164;
+/// firmware does. The DRV8308 accepts 16 to 50 kHz. With the tuning aids it
+/// counts at 16 MHz to the same frequency, which sets the drive level in steps
+/// of 0.15 % instead of 0.6 %.
+pub const PWM_TOP: u16 = if cfg!(feature = "lab") { 656 } else { 164 };
 const PWM_CHANNEL: usize = 0;
 const FULL_DUTY: f32 = 100.0;
 
@@ -33,6 +35,65 @@ const ADC_SETTLE: Duration = Duration::from_millis(10);
 
 const STALL_MIN_COUNTS: u16 = 10;
 const STALL_MIN_DUTY: f32 = 40.0;
+/// A positioning move that has had the drive level it asked for this long
+/// while the mast advanced less than this many counts gets a higher level.
+/// The lowest level moves a mast with nothing on it 7 counts in this time; a
+/// load may need more.
+const HEADWAY_WINDOW: Duration = Duration::from_millis(150);
+const HEADWAY_MIN_COUNTS: u16 = 2;
+/// The boost can lift the lowest drive level this far, which is where the
+/// stall check applies: a mast that still does not move ends in a stall fault.
+const BOOSTED_MIN_DUTY: f32 = STALL_MIN_DUTY + 5.0;
+
+// Following a grade that keeps changing. The mast tracks it under a controller
+// that finds the drive level the load needs by itself: the level is the sum of
+// what the grade's own speed takes, a part for the distance behind, and a part
+// that grows while the mast stays behind. A run only drives one way; a mast
+// that gets ahead slows down and waits.
+
+/// Counts per second the mast gains for each percent of drive level, about
+/// the same with and without a rider.
+const FOLLOW_SPEED_PER_DUTY: f32 = 7.4;
+/// The speed of the followed grade is taken over this long, seconds.
+const FOLLOW_RATE_TIME_S: f32 = 0.15;
+/// Up to this many counts behind, the drive level rises by lab::FOLLOW_KP per
+/// count; beyond, by lab::DUTY_PER_COUNT as in a positioning move.
+const FOLLOW_KNEE: f32 = 8.0;
+/// The growing part grows as if the mast were at most this far behind, and
+/// further away only while the mast is not advancing: there the distance
+/// sets the level, and growing on the way would carry the mast past.
+const FOLLOW_NEAR: f32 = 16.0;
+/// A mast that is ahead gives the grown part back this many times faster.
+const FOLLOW_BACK: f32 = 4.0;
+/// The grown part can reach the level where the stall check applies, so a
+/// mast that does not move ends in a stall fault.
+const FOLLOW_GROWN_MAX: f32 = BOOSTED_MIN_DUTY;
+/// What the grown part starts a run with, percent: under what moves the mast
+/// with nothing on it, upwards and downwards.
+const FOLLOW_START_UP: f32 = 4.0;
+const FOLLOW_START_DOWN: f32 = 3.0;
+/// A run ends this close to a grade that has not changed for FOLLOW_REST.
+const FOLLOW_STOP_COUNTS: f32 = 2.0;
+const FOLLOW_REST: Duration = Duration::from_millis(400);
+/// A following run has no time limit. Instead it faults when the mast has
+/// been more than FOLLOW_LOST_COUNTS behind for FOLLOW_LOST_TIME and has not
+/// advanced FOLLOW_LOST_HEADWAY in that time.
+const FOLLOW_LOST_COUNTS: u16 = 40;
+const FOLLOW_LOST_TIME: Duration = Duration::from_secs(3);
+const FOLLOW_LOST_HEADWAY: u16 = 30;
+/// The driver's fault bits are read this often during a following run.
+const FOLLOW_FAULT_READS: Duration = Duration::from_secs(2);
+/// Limits of the creep test, whatever its parameters say. It ends before the
+/// move timeout would.
+#[cfg(feature = "lab")]
+const CREEP_DUTY_LIMIT: f32 = 25.0;
+#[cfg(feature = "lab")]
+const CREEP_TICKS_MAX: u16 = 900;
+#[cfg(feature = "lab")]
+const CREEP_COUNTS_MAX: u16 = 500;
+/// Counts per second.
+#[cfg(feature = "lab")]
+const CREEP_RATE_MAX: f32 = 100.0;
 /// Limits of the stall window, so that no setting can switch the check off.
 const STALL_WINDOW_MS: core::ops::RangeInclusive<u16> = 200..=1000;
 /// A move is stopped when the mast has gone this far back from the furthest
@@ -54,8 +115,10 @@ const LOG_TICKS_IDLE: u32 = 200;
 
 #[derive(Clone, Copy, PartialEq, Eq, defmt::Format)]
 pub enum Command {
-    /// Target grade in hundredths of a percent.
+    /// Go to this grade, in hundredths of a percent, and stay there.
     Grade(i16),
+    /// Follow this grade, in hundredths of a percent, which keeps changing.
+    Follow(i16),
     Jog(Drive),
     Stop,
     ClearFault,
@@ -71,6 +134,25 @@ pub enum Command {
     /// lab::CAPTURE.
     #[cfg(feature = "lab")]
     Capture(u8),
+    /// Follow a reference that moves at a constant rate (tenths of a count
+    /// per second, negative for down) for a number of control ticks.
+    #[cfg(feature = "lab")]
+    Creep(i16, u16),
+}
+
+/// A running creep test: the mast follows a reference that moves away from
+/// where the test started, under a PI controller that never reverses.
+#[cfg(feature = "lab")]
+#[derive(Clone, Copy)]
+struct Creep {
+    drive: Drive,
+    /// Counts per second.
+    rate: f32,
+    ticks_left: u16,
+    /// Ticks since the start, and the pot reading then.
+    ticks: u16,
+    from: Option<u16>,
+    integral: f32,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, defmt::Format)]
@@ -135,6 +217,26 @@ pub struct Motor<'d> {
     duty: f32,
     /// Grade in hundredths of a percent, and the pot reading it corresponds to.
     target: Option<(i16, u16)>,
+    /// The same for the grade being followed. While a positioning move to
+    /// `target` is still under way, that move is finished first.
+    follow: Option<(i16, u16)>,
+    /// The followed pot reading smoothed over FOLLOW_RATE_TIME_S; its distance
+    /// from the reading itself gives the grade's speed.
+    follow_smoothed: f32,
+    /// When the followed reading last changed, and which way.
+    follow_changed: (Instant, Drive),
+    /// The part of a following run's drive level that grows while the mast
+    /// stays behind, percent.
+    follow_grown: f32,
+    /// Whether the mast advanced in the last headway window of a following
+    /// run, and when that window started with which pot reading.
+    follow_advancing: bool,
+    follow_headway: (Instant, u16),
+    /// Since when a following run has been far behind, and the pot reading then.
+    follow_lost: Option<(Instant, u16)>,
+    follow_faults_read: Instant,
+    /// The direction of the last run.
+    last_drive: Drive,
     jog: Option<Drive>,
     sweep: Option<Sweep>,
     fault: Option<Fault>,
@@ -146,6 +248,12 @@ pub struct Motor<'d> {
     stall_ref: (Instant, u16),
     /// The furthest the mast has got in the commanded direction in this move.
     progress: u16,
+    /// Drive level this move has gained for not advancing, percent.
+    boost: f32,
+    /// When the headway window started, and the pot reading then.
+    headway_ref: (Instant, u16),
+    #[cfg(feature = "lab")]
+    creep: Option<Creep>,
 }
 
 impl<'d> Motor<'d> {
@@ -165,6 +273,15 @@ impl<'d> Motor<'d> {
             clear_faults_at: None,
             duty: 0.0,
             target: None,
+            follow: None,
+            follow_smoothed: 0.0,
+            follow_changed: (now, Drive::Off),
+            follow_grown: 0.0,
+            follow_advancing: true,
+            follow_headway: (now, 0),
+            follow_lost: None,
+            follow_faults_read: now,
+            last_drive: Drive::Off,
             jog: None,
             sweep: None,
             fault: None,
@@ -173,6 +290,10 @@ impl<'d> Motor<'d> {
             move_started: now,
             stall_ref: (now, 0),
             progress: 0,
+            boost: 0.0,
+            headway_ref: (now, 0),
+            #[cfg(feature = "lab")]
+            creep: None,
         }
     }
 
@@ -247,26 +368,86 @@ impl<'d> Motor<'d> {
     }
 
     fn handle(&mut self, cmd: Command) {
-        defmt::info!("motor command {}", cmd);
+        // A followed grade arrives up to twenty times a second.
+        if !matches!(cmd, Command::Follow(_)) {
+            defmt::info!("motor command {}", cmd);
+        }
+        #[cfg(feature = "lab")]
+        if !matches!(cmd, Command::ClearFault) {
+            self.creep = None;
+        }
+        let was_following = self.following() && self.drive != Drive::Off;
+        self.take(cmd);
+        // A following run has no time limit, so whatever takes over a motor
+        // that is still running starts its own: the move timeout counts from
+        // here, and so do the stall and headway windows and the boost.
+        if was_following && !self.following() {
+            let now = Instant::now();
+            self.move_started = now;
+            self.stall_ref.0 = now;
+            self.headway_ref.0 = now;
+            self.boost = 0.0;
+        }
+    }
+
+    fn take(&mut self, cmd: Command) {
         match cmd {
             #[cfg(feature = "lab")]
             Command::Configure(..) | Command::ReadRegister(_) | Command::Capture(_) => {}
+            #[cfg(feature = "lab")]
+            Command::Creep(rate, ticks) => {
+                self.target = None;
+                self.jog = None;
+                self.end_sweep(None);
+                self.follow = None;
+                self.creep = (rate != 0).then(|| Creep {
+                    drive: if rate > 0 { Drive::Up } else { Drive::Down },
+                    rate: (rate.unsigned_abs() as f32 / 10.0).min(CREEP_RATE_MAX),
+                    ticks_left: ticks.min(CREEP_TICKS_MAX),
+                    ticks: 0,
+                    from: None,
+                    integral: lab::getf(lab::CREEP_START_DUTY) / 10.0,
+                });
+            }
             Command::Grade(g) => {
                 self.target = Some((g, calibration::grade_to_pot(&settings::get().cal, g)));
+                self.follow = None;
+                self.jog = None;
+            }
+            Command::Follow(g) => {
+                let reading = calibration::grade_to_pot(&settings::get().cal, g);
+                let now = Instant::now();
+                match self.follow {
+                    Some((_, before)) if before != reading => {
+                        let way = if reading > before { Drive::Up } else { Drive::Down };
+                        self.follow_changed = (now, way);
+                    }
+                    Some(_) => {}
+                    None => {
+                        self.follow_smoothed = reading as f32;
+                        self.follow_changed = (now, Drive::Off);
+                        self.follow_grown = 0.0;
+                        self.follow_lost = None;
+                    }
+                }
+                self.follow = Some((g, reading));
                 self.jog = None;
             }
             Command::Jog(Drive::Off) | Command::Stop => {
                 self.target = None;
+                self.follow = None;
                 self.jog = None;
                 self.end_sweep(None);
             }
             Command::Jog(d) => {
                 self.target = None;
+                self.follow = None;
                 self.jog = Some(d);
             }
             Command::ClearFault => self.fault = None,
             Command::Sweep => {
                 self.target = None;
+                self.follow = None;
                 self.jog = None;
                 self.sweep = Some(Sweep::Down);
             }
@@ -299,6 +480,47 @@ impl<'d> Motor<'d> {
         if self.enabled && self.drive == Drive::Off && now - self.stopped_at >= millis(lab::IDLE_OFF_MS) {
             self.disable().await;
         }
+        // Other moves read the fault bits when they stop; a following run can
+        // last for minutes.
+        if self.following() && self.drive != Drive::Off && now - self.follow_faults_read >= FOLLOW_FAULT_READS {
+            self.follow_faults_read = now;
+            match self.drv.faults().await {
+                Ok(f) => self.driver_faults = f.0,
+                Err(e) => self.fault = Some(Fault::Driver(e)),
+            }
+        }
+    }
+
+    /// Whether what the mast does now is following a grade.
+    fn following(&self) -> bool {
+        self.follow.is_some() && self.target.is_none() && self.jog.is_none() && self.sweep.is_none()
+    }
+
+    /// Whether a following run has been far behind its grade for
+    /// FOLLOW_LOST_TIME without closing in.
+    fn lost(&mut self, pot: u16, now: Instant) -> bool {
+        let Some((_, reading)) = self.follow else { return false };
+        let up = self.drive == Drive::Up;
+        let behind = if up {
+            reading.saturating_sub(pot)
+        } else {
+            pot.saturating_sub(reading)
+        };
+        if behind <= FOLLOW_LOST_COUNTS {
+            self.follow_lost = None;
+            return false;
+        }
+        let (since, from) = *self.follow_lost.get_or_insert((now, pot));
+        if now - since < FOLLOW_LOST_TIME {
+            return false;
+        }
+        self.follow_lost = Some((now, pot));
+        let headway = if up {
+            pot.saturating_sub(from)
+        } else {
+            from.saturating_sub(pot)
+        };
+        headway < FOLLOW_LOST_HEADWAY
     }
 
     /// The mean of the tick's readings and the difference between the largest
@@ -342,7 +564,12 @@ impl<'d> Motor<'d> {
         } else {
             MOVE_TIMEOUT
         };
-        if now - self.move_started > timeout {
+        let too_long = if self.following() {
+            self.lost(pot, now)
+        } else {
+            now - self.move_started > timeout
+        };
+        if too_long {
             self.fault = Some(Fault::Timeout);
             self.end_sweep(None);
             return;
@@ -381,6 +608,7 @@ impl<'d> Motor<'d> {
             let gave_up = matches!(self.fault, Some(Fault::Stall(_) | Fault::Timeout | Fault::WrongWay(_)));
             if want == Drive::Off && gave_up {
                 self.target = None;
+                self.follow = None;
                 self.jog = None;
             }
         } else if self.drive != want {
@@ -391,6 +619,7 @@ impl<'d> Motor<'d> {
                 self.resume_at = None;
             }
         } else if Instant::now() - self.enabled_at >= millis(lab::START_DELAY_MS) {
+            self.watch_headway(pot, duty);
             let next = if duty > self.duty {
                 (self.duty + lab::getf(lab::RAMP_UP) / 10.0).min(duty)
             } else {
@@ -400,11 +629,51 @@ impl<'d> Motor<'d> {
         }
     }
 
+    /// Raises the boost of a positioning move that has the drive level it
+    /// asked for and does not advance.
+    fn watch_headway(&mut self, pot: u16, asked: f32) {
+        let now = Instant::now();
+        let positioning = self.target.is_some() && self.jog.is_none() && self.sweep.is_none();
+        // Within one step of the ramp counts as having the level, so that a
+        // target that keeps moving does not restart the window on every tick.
+        if !positioning || self.duty + lab::getf(lab::RAMP_UP) / 10.0 < asked {
+            self.headway_ref = (now, pot);
+            return;
+        }
+        if now - self.headway_ref.0 < HEADWAY_WINDOW {
+            return;
+        }
+        let advance = if self.drive == Drive::Up {
+            pot.saturating_sub(self.headway_ref.1)
+        } else {
+            self.headway_ref.1.saturating_sub(pot)
+        };
+        if advance < HEADWAY_MIN_COUNTS {
+            let most = (BOOSTED_MIN_DUTY - lab::getf(lab::DUTY_MIN)).max(0.0);
+            self.boost = (self.boost + lab::getf(lab::BOOST_STEP) / 10.0).min(most);
+        }
+        self.headway_ref = (now, pot);
+    }
+
     /// What the mast should do now, and at what duty.
     fn wanted(&mut self, pot: u16) -> (Drive, f32) {
         const STAY: (Drive, f32) = (Drive::Off, 0.0);
+        if let Some((_, reading)) = self.follow {
+            let tick_s = TICK.as_millis() as f32 / 1000.0;
+            self.follow_smoothed += (reading as f32 - self.follow_smoothed) * tick_s / FOLLOW_RATE_TIME_S;
+        }
         if self.fault.is_some() {
+            #[cfg(feature = "lab")]
+            {
+                self.creep = None;
+            }
             return STAY;
+        }
+        #[cfg(feature = "lab")]
+        if self.sweep.is_none()
+            && let Some(creep) = self.creep
+        {
+            return self.creep_wanted(creep, pot);
         }
         match self.sweep {
             Some(Sweep::Down) => return (Drive::Down, SWEEP_DUTY),
@@ -414,7 +683,10 @@ impl<'d> Motor<'d> {
         let top = settings::get().speed as f32;
         let cal = settings::get().cal;
         let (drive, duty) = if let Some(d) = self.jog {
-            (d, lab::getf(lab::JOG_DUTY).min(top))
+            (
+                d,
+                (lab::getf(lab::JOG_DUTY) + lab::getf(lab::JOG_DUTY_FINE) / 100.0).min(top),
+            )
         } else if let Some((_, target)) = self.target {
             let error = target.abs_diff(pot);
             let threshold = lab::get(if self.drive == Drive::Off {
@@ -423,11 +695,20 @@ impl<'d> Motor<'d> {
                 lab::DEADBAND
             });
             if error <= threshold {
+                // The positioning move is there; a grade to follow takes over.
+                if self.follow.is_some() {
+                    self.target = None;
+                }
                 return STAY;
             }
             let drive = if target > pot { Drive::Up } else { Drive::Down };
             let duty = lab::getf(lab::DUTY_MIN) + error as f32 * lab::getf(lab::DUTY_PER_COUNT) / 100.0;
-            (drive, duty.min(top))
+            (drive, duty.min(top) + self.boost)
+        } else if let Some((_, reading)) = self.follow {
+            match self.follow_wanted(reading, pot, top) {
+                Some(wanted) => wanted,
+                None => return STAY,
+            }
         } else {
             return STAY;
         };
@@ -436,6 +717,57 @@ impl<'d> Motor<'d> {
             Drive::Down if pot <= cal.pot_min => STAY,
             _ => (drive, duty),
         }
+    }
+
+    /// One tick of following the grade at pot reading `reading`: the
+    /// direction and drive level, or None to stay or stop.
+    fn follow_wanted(&mut self, reading: u16, pot: u16, top: f32) -> Option<(Drive, f32)> {
+        let tick_s = TICK.as_millis() as f32 / 1000.0;
+        let now = Instant::now();
+        let speed = (reading as f32 - self.follow_smoothed) / FOLLOW_RATE_TIME_S;
+        let error = reading as f32 - pot as f32;
+        if self.drive == Drive::Off {
+            if error.abs() <= lab::getf(lab::RESTART) {
+                return None;
+            }
+            let drive = if error > 0.0 { Drive::Up } else { Drive::Down };
+            let reversing = self.last_drive != Drive::Off && drive != self.last_drive;
+            if reversing && now - self.stopped_at < millis(lab::REVERSE_PAUSE_MS) {
+                return None;
+            }
+            return Some((drive, 0.0));
+        }
+        let sign = if self.drive == Drive::Up { 1.0 } else { -1.0 };
+        let (behind, speed) = (error * sign, speed * sign);
+        let resting = now - self.follow_changed.0 > FOLLOW_REST;
+        let turned = self.follow_changed.1 != Drive::Off && self.follow_changed.1 != self.drive;
+        // The run ends when the grade rests and the mast is there, or when
+        // the grade has turned round and the mast has caught up with it.
+        if (resting && behind <= FOLLOW_STOP_COUNTS) || (!resting && turned && behind <= 0.0) {
+            return None;
+        }
+        let for_speed = speed.max(0.0) / FOLLOW_SPEED_PER_DUTY;
+        let near = lab::getf(lab::FOLLOW_KP) / 100.0;
+        let for_distance = if behind <= FOLLOW_KNEE {
+            near * behind
+        } else {
+            near * FOLLOW_KNEE + lab::getf(lab::DUTY_PER_COUNT) / 100.0 * (behind - FOLLOW_KNEE)
+        };
+        if now - self.follow_headway.0 >= HEADWAY_WINDOW {
+            let advance = (pot as f32 - self.follow_headway.1 as f32) * sign;
+            self.follow_advancing = advance >= HEADWAY_MIN_COUNTS as f32;
+            self.follow_headway = (now, pot);
+        }
+        let growth = lab::getf(lab::FOLLOW_KI) / 100.0 * tick_s * behind.min(FOLLOW_NEAR);
+        if behind < 0.0 {
+            self.follow_grown = (self.follow_grown + FOLLOW_BACK * growth).max(0.0);
+        } else if (behind <= FOLLOW_NEAR || !self.follow_advancing) && for_speed + for_distance < top {
+            self.follow_grown = (self.follow_grown + growth).min(FOLLOW_GROWN_MAX);
+        }
+        Some((
+            self.drive,
+            ((for_speed + for_distance).min(top) + self.follow_grown).max(0.0),
+        ))
     }
 
     async fn start(&mut self, drive: Drive, pot: u16) -> bool {
@@ -454,6 +786,17 @@ impl<'d> Motor<'d> {
         self.move_started = now;
         self.stall_ref = (now, pot);
         self.progress = pot;
+        self.boost = 0.0;
+        self.headway_ref = (now, pot);
+        self.follow_grown = if drive == Drive::Up {
+            FOLLOW_START_UP
+        } else {
+            FOLLOW_START_DOWN
+        };
+        self.follow_advancing = true;
+        self.follow_headway = (now, pot);
+        self.follow_lost = None;
+        self.follow_faults_read = now;
         true
     }
 
@@ -475,6 +818,7 @@ impl<'d> Motor<'d> {
             }
             Err(e) => self.fault = Some(Fault::Driver(e)),
         }
+        self.last_drive = self.drive;
         self.drive = Drive::Off;
         self.stopped_at = Instant::now();
         match lab::get(lab::STOP_MODE) {
@@ -528,7 +872,7 @@ impl<'d> Motor<'d> {
         let st = Status {
             pot,
             grade: calibration::pot_to_grade(&settings::get().cal, pot),
-            target_grade: self.target.map(|(g, _)| g),
+            target_grade: self.target.or(self.follow).map(|(g, _)| g),
             drive: self.drive,
             duty: self.duty as u8,
             fault: self.fault,
@@ -550,15 +894,52 @@ impl<'d> Motor<'d> {
 /// The tuning aids of [`lab`].
 #[cfg(feature = "lab")]
 impl Motor<'_> {
+    /// One tick of the creep test: where its reference is now, and the drive
+    /// level that takes the mast there.
+    fn creep_wanted(&mut self, mut creep: Creep, pot: u16) -> (Drive, f32) {
+        let cal = settings::get().cal;
+        let from = *creep.from.get_or_insert(pot);
+        let beyond = match creep.drive {
+            Drive::Up => pot >= cal.pot_max,
+            _ => pot <= cal.pot_min,
+        };
+        if creep.ticks_left == 0 || beyond || pot.abs_diff(from) > CREEP_COUNTS_MAX {
+            self.creep = None;
+            return (Drive::Off, 0.0);
+        }
+        let travelled = if creep.drive == Drive::Up {
+            pot as f32 - from as f32
+        } else {
+            from as f32 - pot as f32
+        };
+        let tick_s = TICK.as_millis() as f32 / 1000.0;
+        let behind = creep.rate * creep.ticks as f32 * tick_s - travelled;
+        let top = lab::getf(lab::CREEP_MAX_DUTY).min(CREEP_DUTY_LIMIT);
+        creep.integral = (creep.integral + lab::getf(lab::CREEP_KI) / 100.0 * tick_s * behind).clamp(0.0, top);
+        let duty = (lab::getf(lab::CREEP_KP) / 100.0 * behind + creep.integral).clamp(0.0, top);
+        creep.ticks += 1;
+        creep.ticks_left -= 1;
+        self.creep = Some(creep);
+        (creep.drive, duty)
+    }
+
     async fn trace(&mut self, tick: u32, pot: u16, spread: u16) {
         let trace = lab::get(lab::TRACE);
         if trace & lab::trace::RECORD == 0 {
             return;
         }
-        let poll = if trace & lab::trace::POLL_REGISTER != 0 && self.drive != Drive::Off {
-            self.poll_register().await
+        let poll = if trace & lab::trace::POLL_REGISTER != 0 {
+            if self.drive != Drive::Off {
+                self.poll_register().await
+            } else {
+                lab::Poll::default()
+            }
         } else {
-            lab::Poll::default()
+            // With no register to report, the field carries the PWM compare value.
+            lab::Poll {
+                last: self.compare,
+                ..Default::default()
+            }
         };
         lab::record(&lab::Tick {
             number: tick as u16,

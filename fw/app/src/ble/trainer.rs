@@ -5,7 +5,7 @@ use core::cell::{Cell, RefCell};
 use core::sync::atomic::{AtomicBool, Ordering};
 
 use bt_hci::param::LeAdvReportsIter;
-use embassy_futures::select::{Either, Either3, Either4, select, select3, select4};
+use embassy_futures::select::{Either, Either4, select, select4};
 use embassy_sync::blocking_mutex::Mutex;
 use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
 use embassy_sync::signal::Signal;
@@ -14,12 +14,18 @@ use heapless::Vec;
 use trouble_host::prelude::*;
 
 use super::ftms::{self, Server};
-use super::{CP_RESPONSES, CURRENT_TRAINER, Char, Forward, LAST_SIMULATION, TO_APP, TO_TRAINER, TRAINER_CONNECTED};
+use super::{
+    CLIENT_CHANGED, CLIENT_CONNECTED, CP_RESPONSES, CURRENT_TRAINER, Char, Forward, LAST_TARGET, TO_APP, TO_TRAINER,
+    TRAINER_CONNECTED,
+};
 
 const SCAN_TIME: Duration = Duration::from_secs(4);
 const RETRY_PAUSE: Duration = Duration::from_secs(3);
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 const PICKER_SCAN_TIME: Duration = Duration::from_secs(6);
+/// The trainer stays connected this long after the phone or computer has
+/// gone, so that an app that drops out and comes back finds it still there.
+const KEEP_AFTER_CLIENT: Duration = Duration::from_secs(30);
 /// Trainers not seen for this long drop out of the list, unless connected or pinned.
 const SEEN_EXPIRY: Duration = Duration::from_secs(60);
 const SEEN_MAX: usize = 8;
@@ -193,6 +199,7 @@ pub async fn run<C>(
 {
     loop {
         TRAINER_CONNECTED.store(false, Ordering::Relaxed);
+        client_connected().await;
         let Some(target) = scan(central, finder).await else {
             Timer::after(RETRY_PAUSE).await;
             continue;
@@ -238,13 +245,17 @@ pub async fn run<C>(
             connection_events(stack, &conn),
             answer_trainer_requests(&gatt_server),
         );
-        match select3(link, picker_scans(central), RECONNECT.wait()).await {
-            Either3::First(Either4::First(r)) => defmt::info!("trainer link closed: {}", r),
-            Either3::First(Either4::Second(r)) => defmt::info!("trainer proxy ended: {}", r),
-            Either3::First(_) => defmt::info!("trainer disconnected"),
-            Either3::Second(()) => {}
-            Either3::Third(()) => {
+        match select4(link, picker_scans(central), RECONNECT.wait(), client_gone()).await {
+            Either4::First(Either4::First(r)) => defmt::info!("trainer link closed: {}", r),
+            Either4::First(Either4::Second(r)) => defmt::info!("trainer proxy ended: {}", r),
+            Either4::First(_) => defmt::info!("trainer disconnected"),
+            Either4::Second(()) => {}
+            Either4::Third(()) => {
                 defmt::info!("switching to the newly pinned trainer");
+                conn.disconnect();
+            }
+            Either4::Fourth(()) => {
+                defmt::info!("nothing is connected to the Climb; releasing the trainer");
                 conn.disconnect();
             }
         }
@@ -252,6 +263,25 @@ pub async fn run<C>(
         CURRENT_TRAINER.lock(|c| c.set(None));
         LIST_DIRTY.store(true, Ordering::Relaxed);
         Timer::after(RETRY_PAUSE).await;
+    }
+}
+
+/// Returns once a phone or computer is connected to the Climb.
+async fn client_connected() {
+    while !CLIENT_CONNECTED.load(Ordering::Relaxed) {
+        CLIENT_CHANGED.wait().await;
+    }
+}
+
+/// Returns once no phone or computer has been connected to the Climb for
+/// [`KEEP_AFTER_CLIENT`].
+async fn client_gone() {
+    loop {
+        if CLIENT_CONNECTED.load(Ordering::Relaxed) {
+            CLIENT_CHANGED.wait().await;
+        } else if let Either::First(()) = select(Timer::after(KEEP_AFTER_CLIENT), CLIENT_CHANGED.wait()).await {
+            return;
+        }
     }
 }
 
@@ -406,21 +436,27 @@ async fn proxy<C: Controller>(
     let status = find(ftms::MACHINE_STATUS).await.ok();
 
     // Mirror the trainer's fixed values, so apps see its real capabilities.
-    let f = &server.ftms;
+    // They are stored too, because an app reads them before the trainer is
+    // connected.
+    let mut fixed = crate::settings::trainer_values();
     if let Ok(c) = find(ftms::FEATURE).await
         && let Some(v) = read_into(client, &c).await
     {
-        let _ = server.set(&f.feature, &v);
+        fixed.feature = v;
     }
     if let Ok(c) = find(ftms::POWER_RANGE).await
         && let Some(v) = read_into(client, &c).await
     {
-        let _ = server.set(&f.power_range, &v);
+        fixed.power_range = v;
     }
     if let Ok(c) = find(ftms::RESISTANCE_RANGE).await
         && let Some(v) = read_into(client, &c).await
     {
-        let _ = server.set(&f.resistance_range, &v);
+        fixed.resistance_range = v;
+    }
+    fixed.serve(server);
+    if crate::settings::set_trainer_values(fixed) {
+        super::TRAINER_VALUES_CHANGED.signal(());
     }
 
     let mut listener = client.listen_all()?;
@@ -447,14 +483,32 @@ async fn proxy<C: Controller>(
         Some(r) => defmt::info!("trainer granted control: {=[u8]:02x}", r),
         None => defmt::warn!("trainer did not answer request control"),
     }
-    if let Some(sim) = LAST_SIMULATION.lock(|s| s.get()) {
-        let r = private_command(client, &mut listener, &cp, &sim).await?;
-        defmt::info!(
-            "re-sent last simulation parameters, trainer answered {=[u8]:02x}",
-            r.unwrap_or_default()
-        );
+    // Writes queued for a trainer link that has gone are not for this one.
+    while TO_TRAINER.try_receive().is_ok() {}
+    // The app's last target goes out before its writes are passed on, and
+    // once more if the app changed it meanwhile.
+    let mut sent = None;
+    for ready in [false, true] {
+        let target = LAST_TARGET.lock(|t| {
+            let target = t.take();
+            t.set(target.clone());
+            target
+        });
+        if target != sent
+            && let Some(target) = &target
+        {
+            let r = private_command(client, &mut listener, &cp, target).await?;
+            defmt::info!(
+                "sent the app's last target {=[u8]:02x}, trainer answered {=[u8]:02x}",
+                target,
+                r.unwrap_or_default()
+            );
+        }
+        sent = target;
+        if !ready {
+            TRAINER_CONNECTED.store(true, Ordering::Relaxed);
+        }
     }
-    TRAINER_CONNECTED.store(true, Ordering::Relaxed);
     defmt::info!("trainer ready");
 
     let kind = |handle: u16| {
