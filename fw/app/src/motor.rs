@@ -445,6 +445,9 @@ impl<'d> Motor<'d> {
                 self.jog = Some(d);
             }
             Command::ClearFault => self.fault = None,
+            // With a fault latched the sweep would only start when the fault
+            // is cleared, which is when someone may be at the mast.
+            Command::Sweep if self.fault.is_some() => SWEEP_RESULT.signal(None),
             Command::Sweep => {
                 self.target = None;
                 self.follow = None;

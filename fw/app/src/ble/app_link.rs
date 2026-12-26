@@ -15,6 +15,8 @@ use crate::behavior;
 use crate::lab;
 use crate::update::{self, Receiver, SharedFlash};
 
+const REBOOT: [u8; 1] = [control::cmd::REBOOT];
+
 /// How long to wait for the trainer to answer a forwarded control point write.
 const TRAINER_RESPONSE_TIMEOUT: Duration = Duration::from_secs(3);
 
@@ -156,7 +158,7 @@ async fn gatt_events(
                             defmt::warn!("update data rejected: {}", e);
                         }
                     }
-                    Some(Written::Command(d)) => control::command(flash, d).await,
+                    Some(Written::Command(d)) if d[..] != REBOOT => control::command(flash, d).await,
                     Some(Written::Settings(d)) => control::write_settings(flash, d).await,
                     _ => {}
                 }
@@ -165,6 +167,11 @@ async fn gatt_events(
                     Err(e) => defmt::warn!("GATT reply failed: {}", e),
                 }
                 match written {
+                    // After the answer, so that the client's write completes.
+                    Some(Written::Command(d)) if d[..] == REBOOT => {
+                        Timer::after_millis(500).await;
+                        cortex_m::peripheral::SCB::sys_reset();
+                    }
                     Some(Written::FtmsControlPoint(data)) => {
                         let reply = control_point(&data).await;
                         if let Err(e) = cp.indicate_raw(conn, &reply, false).await {

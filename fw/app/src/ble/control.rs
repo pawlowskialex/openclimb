@@ -203,10 +203,6 @@ pub async fn command(flash: &SharedFlash, data: &[u8]) {
         [cmd::LEVEL] => behavior::send(Event::Level),
         [cmd::SET_LEVEL_HERE] => behavior::send(Event::SetLevelHere),
         [cmd::CALIBRATE] => behavior::send(Event::Calibrate),
-        [cmd::REBOOT] => {
-            embassy_time::Timer::after_millis(200).await;
-            cortex_m::peripheral::SCB::sys_reset();
-        }
         [cmd::PIN_TRAINER] => match CURRENT_TRAINER.lock(|c| c.get()) {
             Some(a) => {
                 let trainer = Some((a.addr.into_inner(), a.kind.into_inner()));

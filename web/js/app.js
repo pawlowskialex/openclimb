@@ -582,7 +582,8 @@ $("image-go").onclick = act(() => update(async () => ({ bytes: new Uint8Array(aw
 $("reboot").onclick = act(async () => {
   restarting = true;
   try {
-    await climb.reboot();
+    // Firmware up to 0.6.0 restarts before it answers this write, which then only ends with the connection.
+    await Promise.race([climb.reboot().catch(() => {}), sleep(3000 / demoSpeed)]);
     log("restarting");
     $("reboot").textContent = "Restarting…";
     await sleep(3000 / demoSpeed);

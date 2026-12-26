@@ -271,7 +271,9 @@ async fn run(args: Args) -> Result<()> {
             steps::check_backup(&b)?;
             h.log(&steps::describe_backup(&b));
             h.stock_file = stock;
-            let stock = h.stock()?;
+            // Checked before openclimb is removed: the last step cannot finish without it.
+            let stock = h.stock()?.or_else(|| b.stock_file().map(<[u8]>::to_vec));
+            let stock = wahoo::stock_file(&h, stock).await?;
             if resume <= 1 {
                 h.status("1/3 openclimb -> Wahoo's start-up software");
                 let d = h.choose(&okl::target()).await?;
@@ -287,7 +289,7 @@ async fn run(args: Args) -> Result<()> {
             };
             h.status("3/3 Wahoo's settings and data, then Wahoo's firmware 1.0.4");
             let d = h.choose(&bootstrap::target()).await?;
-            steps::return_finish(&h, &d, &b, &dfu, stock).await?;
+            steps::return_finish(&h, &d, &b, &dfu, Some(stock)).await?;
         }
         Cmd::Cancel { stock } => {
             h.stock_file = stock;
@@ -429,8 +431,11 @@ async fn run(args: Args) -> Result<()> {
                 _ => unreachable!(),
             };
             let ok = open_openclimb(&h).await?;
-            ok.command(&c).await?;
-            if c[0] != ok::cmd::REBOOT {
+            if c[0] == ok::cmd::REBOOT {
+                // Firmware up to 0.6.0 restarts before it answers this write, which then only ends with the connection.
+                let _ = tokio::time::timeout(std::time::Duration::from_secs(5), ok.command(&c)).await;
+            } else {
+                ok.command(&c).await?;
                 h.sleep(500).await;
                 println!("{}", show_status(&ok.status().await?));
             }
